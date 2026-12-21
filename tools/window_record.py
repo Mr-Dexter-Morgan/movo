@@ -81,7 +81,9 @@ def record(a, template: Image.Image, shot: Path) -> int:
     tmp = Path(tempfile.mkdtemp(prefix="movo-record-"))
     cmd = [str(a.exe), "--record", str(tmp), "--tour", a.tour] + (["--lang", "en"] if a.lang == "en" else [])
     env = {**os.environ, "MOVO_QUIET_WINDOWS": "1", "SLINT_SCALE_FACTOR": str(k)}
-    proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # above the user's other programs for these few seconds: the frame timer has to keep up on a busy PC
+    proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            creationflags=subprocess.ABOVE_NORMAL_PRIORITY_CLASS)
     n = 0
     size = None
     try:

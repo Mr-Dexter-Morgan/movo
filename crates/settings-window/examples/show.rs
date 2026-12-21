@@ -1945,6 +1945,8 @@ mod tour {
     mod agents {
         pub const LENGTH: u32 = 185;
         pub const PATH: &[(u32, f32, f32)] = &[(0, 700.0, 170.0), (40, 898.0, 81.0), (60, 898.0, 81.0), (92, 773.0, 192.0), (112, 773.0, 192.0), (142, 859.0, 370.0), (LENGTH, 859.0, 370.0)];
+        /// «Read» sits further right than «Читати».
+        pub const PATH_EN: &[(u32, f32, f32)] = &[(0, 700.0, 170.0), (40, 898.0, 81.0), (60, 898.0, 81.0), (92, 798.0, 192.0), (112, 798.0, 192.0), (142, 859.0, 370.0), (LENGTH, 859.0, 370.0)];
         pub const PRESSES: &[(u32, bool)] = &[(46, true), (48, false), (100, true), (102, false), (148, true), (150, false)];
         pub const ON: u32 = 48;
         pub const READ: u32 = 102;
@@ -2263,7 +2265,7 @@ mod tour {
         use word::*;
         use texts::swap::{Replacements, Swap};
         let mut v = talk();
-        v.lines[1].text = if english() { "The build is done, the site is on versell." } else { "Збірку закінчили, сайт уже на верцель." }.into();
+        v.lines[1].text = if english() { "The build is done, the new site is on versell." } else { "Збірку закінчили, сайт уже на верцель." }.into();
         show_rows_with(2);
         settings_window::with_window(|ui| ui.set_page(0));
         settings_window::record_page(Some(v));
@@ -2302,7 +2304,7 @@ mod tour {
         settings_window::show_agents();
         Script {
             length: LENGTH,
-            path: PATH,
+            path: if english() { PATH_EN } else { PATH },
             presses: PRESSES,
             whatsnew: false,
             at: Box::new(move |f| match f {
