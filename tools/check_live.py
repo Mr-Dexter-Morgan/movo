@@ -1,7 +1,7 @@
 """Walks through the built program as a person does: the window's buttons pressed, names typed, the player heard, an
 agent's commands given, calls noticed and recorded. What each step must do is read from the files and the sound.
 
-python -X utf8 tools/check_live.py [--app dist/movo-<version>] [--only records|broken|calls|summary]
+python -X utf8 tools/check_live.py [--app dist/movo-<version>] [--only records|broken|calls|summary|download]
   [--shots <folder>] [--models <store folder>] [--aloud]
 
 Start it on a desktop nobody sees (desktop-tools' run_hidden.ps1; run_checks.py does): the window is driven by posted
@@ -22,6 +22,10 @@ calls: `fake_call` takes the microphone and plays: alone on the microphone it is
 summary (only with --models, a store holding the downloaded model qwen3.5-4b; the video card is used for about a minute):
   the summary of an invented talk is asked on its page, stopped, asked again and kept beside the record with its points
   at lines of the text; the program killed leaves no model running; the real model file is only linked.
+
+download (only with --only download: about 2.7 GB from the internet): Моделі, Qwen3.5 4B, «Завантажити»; «Скасувати»
+  midway leaves nothing behind; downloaded again to the end, it is ready and the summary page offers it; «Видалити»
+  removes it.
 
 Everything lives in a temporary folder with settings and records of its own, removed at the end, also on failure. The
 sounds go to the virtual cable (VB-CABLE, MOVO_PLAY_TO), where nobody hears them; without one the calls and the player
@@ -78,6 +82,7 @@ ACCESS, WORK_READ_NAME = (898, 81), (858, 192)
 ADD_SWAP = (884, 25)
 OFFER_YES = (262, 75)
 SUMMARY_TAB, MAKE_SUMMARY, STOP_SUMMARY = (532, 170), (697, 412), (890, 220)
+MODELS_PAGE, QWEN, DOWNLOAD, CANCEL, DELETE_MODEL = (70, 392), (290, 181), (483, 337), (474, 363), (472, 363)
 
 
 MODELS: Path | None = None
@@ -489,15 +494,68 @@ def summary(m: Movo, _tmp: Path):
         m.proc.wait(5)
         m.check(until(lambda: not servers(m), 10), f"the program killed takes the model with it ({pid})")
         m.proc = None
+        # a file of the user's own: its program comes with Qwen's, the same file
+        own = MODELS.parent / "models" / "qwen2b.gguf"
+        if own.is_file():
+            engine = m.home / "models" / "gguf"
+            engine.mkdir()
+            shutil.copy(MODELS / link.name / "llama.zip", engine)
+            ready = json.loads((MODELS / link.name / "ready.json").read_text(encoding="utf-8"))
+            ready["version"], ready["files"] = "b13579", {"llama.zip": ready["files"]["llama.zip"]}
+            (engine / "ready.json").write_text(json.dumps(ready), encoding="utf-8")
+            settings = json.loads((m.home / "movo.json").read_text(encoding="utf-8"))
+            m.write("movo.json", {**settings, "summary_model": "gguf", "summary_file": str(own)})
+            made.unlink(missing_ok=True)
+            m.start()
+            m.open()
+            m.click(FIRST_RECORD, SUMMARY_TAB, MAKE_SUMMARY)
+            m.check(until(made.is_file, 120) and read(made).get("model") == "qwen2b", "a file of the user's own writes it")
+        else:
+            print(f"SKIP a file of the user's own: no {own}")
     finally:
         m.quit()
         os.rmdir(link)  # the link, before the folder goes
 
 
+def size_of(folder: Path) -> int:
+    return sum(f.stat().st_size for f in folder.rglob("*") if f.is_file()) if folder.is_dir() else 0
+
+
+def download(m: Movo, _tmp: Path):
+    folder = m.home / "models" / "qwen3.5-4b"
+    m.start()
+    m.open()
+    m.click(MODELS_PAGE, QWEN)
+    time.sleep(1)
+    if m.shots and (shot := m.picture()):
+        m.keep(shot, "models-qwen")
+    m.click(DOWNLOAD)
+    m.check(until(lambda: size_of(folder) > 100 * 2**20, 120), "«Завантажити» downloads it")
+    if m.shots and (shot := m.picture()):
+        m.keep(shot, "models-downloading")
+    m.click(CANCEL)
+    parts = lambda: list(folder.glob("*.part"))  # noqa: E731
+    m.check(until(lambda: not parts(), 30), "«Скасувати» stops it; the file it was getting is deleted")
+    kept = size_of(folder)
+    time.sleep(3)
+    m.check(size_of(folder) == kept, f"nothing more comes after it ({kept // 2**20} MB of whole files stay for later)")
+    t = time.time()
+    m.click(CANCEL)  # «Продовжити завантаження», under the bar of what is there
+    m.check(until(lambda: (folder / "model.gguf").is_file(), 1800), f"downloaded again, it is whole in {time.time() - t:.0f} s")
+    time.sleep(2)
+    if m.shots and (shot := m.picture()):
+        m.keep(shot, "models-ready")
+    m.check(sum((folder / f).stat().st_size for f in ("llama.zip", "model.gguf")) == 2772067299 and not list(folder.glob("*.part")), "every file whole")
+    m.click(DELETE_MODEL)
+    time.sleep(0.5)
+    m.click(DELETE_MODEL)  # «Так, видалити» in its place
+    m.check(until(lambda: not folder.exists() or size_of(folder) == 0, 30), "«Видалити» removes it")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--app", type=Path, default=ROOT / "dist" / f"movo-{VERSION}")
-    p.add_argument("--only", choices=["records", "calls", "broken", "summary"])
+    p.add_argument("--only", choices=["records", "calls", "broken", "summary", "download"])
     p.add_argument("--models", type=Path)
     p.add_argument("--shots", type=Path)
     p.add_argument("--aloud", action="store_true")
@@ -515,7 +573,9 @@ def main():
         os.environ["MOVO_PLAY_TO"] = SILENT
     outputs = subprocess.run([str(EXAMPLES / "hear.exe"), "--outputs"], capture_output=True, text=True, encoding="utf-8", timeout=20).stdout
     sound = a.aloud or SILENT in outputs
-    for name, part in (("records", records), ("broken", broken), ("calls", calls), ("summary", summary)):
+    for name, part in (("records", records), ("broken", broken), ("calls", calls), ("summary", summary), ("download", download)):
+        if name == "download" and a.only != name:
+            continue
         if name == "summary" and not MODELS:
             print("SKIP the summaries: no --models")
         elif a.only in (None, name):
