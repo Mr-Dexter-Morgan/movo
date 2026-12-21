@@ -1,5 +1,5 @@
-//! The speech models Movo knows: the catalog (`catalog.json`, one entry per model), where the ones the user downloads
-//! live and in what state they are (`store`), their download (`download`), and the clean-up of what a model writes for
+//! The models Movo knows, for speech and for summaries: the catalog (`catalog.json`, one entry per model), where the ones the user downloads
+//! live and in what state they are (`store`), their download (`download`), the program that runs the summaries' (`llama`), and the clean-up of what a model writes for
 //! noise (`fillers`). Nothing here shows text to the user: the program words the states and errors itself.
 //!
 //! A new model is a new entry in `catalog.json`; a new engine is a new `Engine` and a new `records::Recognize` in the
@@ -7,6 +7,7 @@
 
 pub mod download;
 pub mod fillers;
+pub mod llama;
 pub mod store;
 
 use serde_json::Value;
@@ -18,6 +19,8 @@ pub enum Engine {
     TinyAsr,
     /// a NeMo transducer (encoder, decoder, joiner, tokens) run by sherpa-onnx
     NemoTransducer,
+    /// a language model (GGUF) run by llama.cpp, which comes with it
+    Llama,
 }
 
 /// What a model can be used for.
@@ -25,6 +28,7 @@ pub enum Engine {
 pub enum Task {
     Dictation,
     Records,
+    Summaries,
 }
 
 /// Who made a model (or the version Movo uses), and their role in it.
@@ -45,6 +49,8 @@ pub enum Role {
     Language,
     /// packed (and compressed) the files Movo downloads
     Build,
+    /// made the program that runs it
+    Engine,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,7 +80,7 @@ pub struct Model {
     pub name: String,
     pub engine: Engine,
     pub tasks: Vec<Task>,
-    /// ISO 639-1 codes
+    /// ISO 639-1 codes; none: a language model, not tied to a list
     pub languages: Vec<String>,
     /// shipped with the program: nothing to download or delete
     pub built_in: bool,
@@ -85,6 +91,9 @@ pub struct Model {
     pub memory_long_mb: Option<u64>,
     /// for a model of both tasks: what the program took with it on a recording of a few minutes (`memory_mb` is dictation's)
     pub memory_records_mb: Option<u64>,
+    /// a language model: the free memory of the video card it needs, MB, and the tokens it takes at once
+    pub video_mb: u64,
+    pub context: usize,
     pub license: License,
     pub credits: Vec<Credit>,
     /// changed from the model its authors published (another language, compressed)
@@ -159,6 +168,7 @@ fn model(v: &Value) -> Result<Model, String> {
     let engine = match text(v, "engine")?.as_str() {
         "tinyasr" => Engine::TinyAsr,
         "nemo-transducer" => Engine::NemoTransducer,
+        "llama" => Engine::Llama,
         e => return Err(format!("{id}: unknown engine {e}")),
     };
     let tasks = texts(v, "tasks")?
@@ -166,14 +176,18 @@ fn model(v: &Value) -> Result<Model, String> {
         .map(|t| match t.as_str() {
             "dictation" => Ok(Task::Dictation),
             "records" => Ok(Task::Records),
+            "summaries" => Ok(Task::Summaries),
             t => Err(format!("{id}: unknown task {t}")),
         })
         .collect::<Result<Vec<_>, _>>()?;
     if tasks.is_empty() {
         return Err(format!("{id}: no tasks"));
     }
+    if (engine == Engine::Llama) != (tasks == [Task::Summaries]) {
+        return Err(format!("{id}: a language model is for summaries only, and only it"));
+    }
     let languages = texts(v, "languages")?;
-    if languages.is_empty() || languages.iter().any(|l| l.len() != 2 || !l.chars().all(|c| c.is_ascii_lowercase())) {
+    if languages.is_empty() != (engine == Engine::Llama) || languages.iter().any(|l| l.len() != 2 || !l.chars().all(|c| c.is_ascii_lowercase())) {
         return Err(format!("{id}: languages must be two-letter codes"));
     }
     let lic = &v["license"];
@@ -188,6 +202,7 @@ fn model(v: &Value) -> Result<Model, String> {
                 "base" => Role::Base,
                 "language" => Role::Language,
                 "build" => Role::Build,
+                "engine" => Role::Engine,
                 r => return Err(format!("unknown role {r}")),
             };
             Ok(Credit { role, name: text(c, "name")?, url: c["url"].as_str().map(str::to_string) })
@@ -240,6 +255,15 @@ fn model(v: &Value) -> Result<Model, String> {
             }
         }
     }
+    let (mut video_mb, mut context) = (0, 0);
+    if engine == Engine::Llama {
+        (video_mb, context) = (number(v, "video_mb")?, number(v, "context")? as usize);
+        for need in [llama::MODEL, llama::ARCHIVE] {
+            if !files.iter().any(|f| f.name == need) {
+                return Err(format!("{id}: a language model needs {need}"));
+            }
+        }
+    }
     Ok(Model {
         version: text(v, "version")?,
         name: text(v, "name")?,
@@ -251,6 +275,8 @@ fn model(v: &Value) -> Result<Model, String> {
         memory_mb: number(v, "memory_mb")?,
         memory_long_mb: v["memory_long_mb"].as_u64(),
         memory_records_mb: v["memory_records_mb"].as_u64(),
+        video_mb,
+        context,
         license,
         credits,
         modified: flag(v, "modified")?,
@@ -265,7 +291,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_catalog_reads_and_holds_both_models() {
+    fn the_catalog_reads_and_holds_its_models() {
         let all = all();
         let tiny = find(BUILT_IN).unwrap();
         assert!(tiny.built_in && tiny.does(Task::Dictation) && tiny.does(Task::Records) && tiny.files.is_empty());
@@ -279,7 +305,10 @@ mod tests {
         let roles: Vec<(Role, &str)> = p.credits.iter().map(|c| (c.role, c.name.as_str())).collect();
         assert_eq!(roles, [(Role::Base, "NVIDIA"), (Role::Language, "ihnatov-yuri"), (Role::Build, "byte24")]);
         assert!(p.files.iter().all(|f| f.url.contains(&p.version[..7]) && f.mirror.as_ref().unwrap().contains(&p.version)), "every file is pinned to the version");
-        assert_eq!(all.len(), 2);
+        let q = find("qwen3.5-4b").unwrap();
+        assert!(q.does(Task::Summaries) && !q.does(Task::Records) && q.languages.is_empty() && q.engine == Engine::Llama);
+        assert!((q.video_mb, q.context) == (3600, 32768) && q.files.iter().all(|f| q.version.split('-').any(|v| f.url.contains(v))), "every file is pinned to the version");
+        assert_eq!(all.len(), 3);
     }
 
     fn one(extra: &str) -> String {

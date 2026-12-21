@@ -1,4 +1,4 @@
-//! A downloadable model by hand, over the real network: `model <store folder> <get|status|ready|delete> [id]`
+//! A downloadable model by hand, over the real network: `model <store folder> <get|status|ready|server|delete> [id]`
 //! (id: parakeet-uk by default). `get` goes on from a download cut short; ending the program in the middle is such a cut.
 //! `get --cancel-at <MB>` cancels there, as the window's button does.
 
@@ -13,7 +13,7 @@ fn main() {
     let cancel_at = args.iter().position(|a| a == "--cancel-at").and_then(|i| args.get(i + 1)?.parse::<u64>().ok());
     let id = args.get(2).filter(|a| !a.starts_with("--")).map_or("parakeet-uk", String::as_str);
     let (Some(dir), Some(what), Some(m)) = (args.first(), args.get(1), catalog::find(id)) else {
-        eprintln!("usage: model <store folder> <get|status|ready|delete> [id] [--cancel-at MB]");
+        eprintln!("usage: model <store folder> <get|status|ready|server|delete> [id] [--cancel-at MB]");
         std::process::exit(2);
     };
     let s = Store::new(dir.as_str());
@@ -47,6 +47,7 @@ fn main() {
             println!("{r:?}, {:.0} s", t.elapsed().as_secs_f64());
         }
         "ready" => println!("{:?}", s.ready(m)),
+        "server" => println!("{:?}", catalog::llama::server(m, &s.folder(m))),
         "delete" => println!("{:?}", s.delete(m)),
         _ => {}
     }

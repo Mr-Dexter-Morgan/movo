@@ -85,6 +85,7 @@ fn credits(m: &Model) -> Vec<String> {
                 Role::Language if m.languages == ["uk"] => tr("Українська версія"),
                 Role::Language => tr("Мовна версія"),
                 Role::Build => tr("Стиснена збірка"),
+                Role::Engine => tr("Програма, що її запускає"),
             };
             format!("{role}: {}", c.name)
         })
@@ -116,6 +117,7 @@ pub fn list() -> (Vec<ModelInfo>, String) {
     let problems = lock(problems());
     let rows = models
         .iter()
+        .filter(|m| !m.does(Task::Summaries)) // until a record's page can make one
         .map(|m| {
             let status = store().map_or(if m.built_in { Status::BuiltIn } else { Status::Missing { have: 0 } }, |s| s.status(m));
             let share = |done: u64| if m.disk_bytes == 0 { 0.0 } else { (done as f64 * 100.0 / m.disk_bytes as f64) as f32 };

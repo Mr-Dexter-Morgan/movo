@@ -311,6 +311,7 @@ impl Store {
             gone(&p)?;
             gone(&part(&p))?;
         }
+        crate::llama::remove(&folder).map_err(|e| DeleteError::Io(format!("{}: {e}", folder.display())))?;
         let _ = std::fs::remove_dir(&folder); // only when empty
         Ok(())
     }
@@ -330,6 +331,7 @@ impl Store {
                         len(&p) + len(&part(&p))
                     })
                     .sum::<u64>()
+                    + crate::llama::used_bytes(&folder)
             })
             .sum()
     }
@@ -380,6 +382,8 @@ pub(crate) mod tests {
             memory_mb: 1,
             memory_long_mb: None,
             memory_records_mb: None,
+            video_mb: 0,
+            context: 0,
             license: License { name: "x".into(), url: "u".into() },
             credits: Vec::<Credit>::new(),
             modified: false,

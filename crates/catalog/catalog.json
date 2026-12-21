@@ -68,6 +68,41 @@
           "sha256": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"
         }
       ]
+    },
+    {
+      "id": "qwen3.5-4b",
+      "version": "e87f176-b13579",
+      "name": "Qwen3.5 4B",
+      "engine": "llama",
+      "tasks": ["summaries"],
+      "languages": [],
+      "built_in": false,
+      "disk_bytes": 2772067299,
+      "memory_mb": 4000,
+      "video_mb": 3600,
+      "context": 32768,
+      "license": { "name": "Apache 2.0", "url": "https://huggingface.co/Qwen/Qwen3.5-4B/blob/main/LICENSE" },
+      "credits": [
+        { "role": "author", "name": "Qwen", "url": "https://huggingface.co/Qwen/Qwen3.5-4B" },
+        { "role": "build", "name": "Unsloth", "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF" },
+        { "role": "engine", "name": "llama.cpp", "url": "https://github.com/ggml-org/llama.cpp" }
+      ],
+      "modified": true,
+      "third_party_build": true,
+      "files": [
+        {
+          "name": "llama.zip",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13579/llama-b13579-bin-win-vulkan-x64.zip",
+          "size": 31129411,
+          "sha256": "70f13a8bc7fe9cc9372e919aa3dbbe65597384378066acbbb4ccd37a044ade74"
+        },
+        {
+          "name": "model.gguf",
+          "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf",
+          "size": 2740937888,
+          "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+        }
+      ]
     }
   ]
 }
