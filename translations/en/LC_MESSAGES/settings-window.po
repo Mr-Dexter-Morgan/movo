@@ -422,9 +422,6 @@ msgstr "Downloading, {}%"
 msgid "Записів ще немає"
 msgstr "No recordings yet"
 
-msgid "Зараз ця модель обробляє запис, тому видалити її не можна."
-msgstr "This model is processing a recording now, so it cannot be deleted."
-
 msgid "Ліцензія"
 msgstr "License"
 
@@ -841,3 +838,105 @@ msgstr "Choose a model"
 
 msgid "Підсумок міг щось пропустити чи переплутати. Натисніть пункт, щоб побачити його місце в розмові."
 msgstr "A summary can miss things or get them wrong. Click a point to see its place in the conversation."
+
+msgid "Інший файл…"
+msgstr "Another file…"
+
+msgid "Її завантажують один раз, вона працює на вашому комп’ютері"
+msgstr "You download it once, and it runs on your computer"
+
+msgid "Ваші виправлення лишаються, доки ви не виберете нове."
+msgstr "Your corrections stay until you pick the new version."
+
+msgid "Вибрати файл…"
+msgstr "Choose a file…"
+
+msgid "Видалити пункт"
+msgstr "Delete the point"
+
+msgid "Використовувати для підсумків"
+msgstr "Use for summaries"
+
+msgid "Виправити"
+msgstr "Correct"
+
+msgid "Відкрите питання"
+msgstr "Open question"
+
+msgid "Для довгих розмов: знаходить більше рішень і завдань, але працює в кілька разів довше"
+msgstr "For long conversations: finds more decisions and tasks but takes several times longer"
+
+msgid "Для підсумків потрібна модель"
+msgstr "Summaries need a model"
+
+msgid "Додати пункт"
+msgstr "Add a point"
+
+msgid "Докладний підсумок"
+msgstr "Detailed summary"
+
+msgid "Докладно, довше"
+msgstr "Detailed, slower"
+
+msgid "Завдання"
+msgstr "Task"
+
+msgid "Залишити старий"
+msgstr "Keep the old one"
+
+msgid "Зараз ця модель працює із записом, тому видалити її не можна."
+msgstr "This model is working on a recording now, so it cannot be deleted."
+
+msgid "Зробити ще раз"
+msgstr "Make it again"
+
+msgid "Коли"
+msgstr "When"
+
+msgid "Коли людину названо в записі. «Ні» сильніше за дозволи інших людей і категорій."
+msgstr "When the person is named in a recording. “No” wins over what other people and categories allow."
+
+msgid "Копіювати підсумок"
+msgstr "Copy the summary"
+
+msgid "Новий підсумок такий самий."
+msgstr "The new summary is the same."
+
+msgid "Порівняйте підсумки"
+msgstr "Compare the summaries"
+
+msgid "Підсумки"
+msgstr "Summaries"
+
+msgid "Після обробки нового запису або коли ви додасте йому категорію."
+msgstr "After a new recording is processed or when you give it a category."
+
+msgid "Робити підсумок автоматично для категорій"
+msgstr "Make summaries automatically for categories"
+
+msgid "Робити підсумок автоматично для людей"
+msgstr "Make summaries automatically for people"
+
+msgid "Рішення"
+msgstr "Decision"
+
+msgid "Так"
+msgstr "Yes"
+
+msgid "Текст пункту"
+msgstr "Text of the point"
+
+msgid "Файл"
+msgstr "File"
+
+msgid "Цією моделлю робляться підсумки записів."
+msgstr "Summaries of recordings are made with this model."
+
+msgid "Швидко"
+msgstr "Quick"
+
+msgid "Як категорія"
+msgstr "As category"
+
+msgid "для підсумків"
+msgstr "for summaries"

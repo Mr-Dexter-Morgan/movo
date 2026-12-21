@@ -1,20 +1,23 @@
 //! The summaries of records: asked one at a time on a thread of their own, after the recording and the records' passes.
 //! The model's process lives only while there is something to ask it.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use catalog::Task;
 use catalog::store::Store;
-use summary::{Error, Shown, Summary, Talk, server};
+use summary::compare::{self, Choice, Kept};
+use summary::{Edit, Error, Shown, Summary, Talk, server};
 
 use crate::recording::Tick;
+use crate::summary_model;
 
 /// How often a summary that waits for a recording or a pass looks again.
 const LOOK: Duration = Duration::from_millis(500);
+/// When one made by itself looks again whether the video card has room.
+const ROOM: Duration = Duration::from_secs(5 * 60);
 
 /// Where the summary of a record is.
 #[derive(Clone, Debug, PartialEq)]
@@ -24,21 +27,46 @@ pub enum Stage {
     /// the model is loaded into the video card
     Starting,
     Working(Shown),
+    /// one made by itself: tried again when the video card has room
+    NoRoomYet,
     Failed(Error),
+    /// made again, and it says what the one before said; until the user has seen it
+    Same,
 }
 
 struct Job {
     dir: PathBuf,
     detailed: bool,
+    /// nobody asked: the rules did
+    auto: bool,
     stop: Arc<AtomicBool>,
 }
 
 #[derive(Default)]
 struct State {
     waiting: VecDeque<Job>,
-    running: Option<(PathBuf, Arc<AtomicBool>, Stage)>,
+    running: Option<Running>,
+    /// waits for room in the video card until then
+    later: Vec<(Instant, Job)>,
     /// kept until it is asked again or the record goes
     failed: HashMap<PathBuf, Error>,
+    same: HashSet<PathBuf>,
+    /// the user stopped it: it does not begin by itself again
+    refused: HashSet<PathBuf>,
+}
+
+struct Running {
+    dir: PathBuf,
+    auto: bool,
+    stop: Arc<AtomicBool>,
+    stage: Stage,
+}
+
+impl Running {
+    /// Of `dir`, and not told to end.
+    fn is(&self, dir: &Path) -> bool {
+        self.dir == dir && !self.stop.load(Ordering::SeqCst)
+    }
 }
 
 #[derive(Default)]
@@ -51,49 +79,62 @@ fn lock(s: &Shared) -> MutexGuard<'_, State> {
     s.state.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-type Work = Box<dyn Fn(&Path, bool, Arc<AtomicBool>, &(dyn Fn(Stage) + Sync)) -> Result<(), Error> + Send>;
+type Work = Box<dyn Fn(&Path, bool, Arc<AtomicBool>, &(dyn Fn(Stage) + Sync)) -> Result<Kept, Error> + Send>;
 /// Nothing that must not be disturbed runs now.
 pub type Free = Box<dyn Fn() -> bool + Send>;
 
 pub struct Summaries(Arc<Shared>);
 
-/// The model that writes summaries: the first of the catalog that is downloaded.
-pub fn model(store: &Store) -> Option<&'static catalog::Model> {
-    catalog::all().iter().find(|m| m.does(Task::Summaries) && store.status(m) == catalog::store::Status::Ready)
+/// The user's changes and the worker's results in one file: never at the same time.
+static FILES: Mutex<()> = Mutex::new(());
+
+fn files() -> MutexGuard<'static, ()> {
+    FILES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Does one correction of the user's; false: the summary is not what they saw any more.
+pub fn edit(rec: &records::Record, e: &Edit) -> Result<bool, String> {
+    let _one = files();
+    let Some(s) = Summary::load(rec)? else { return Ok(false) };
+    let mut s = s.named(&Talk::of(rec));
+    if !s.edit(e) {
+        return Ok(false);
+    }
+    s.save(rec).map(|()| true)
+}
+
+pub fn choose(rec: &records::Record, choice: &Choice) -> Result<(), String> {
+    let _one = files();
+    compare::choose(rec, &Talk::of(rec), choice)
 }
 
 fn text(e: impl std::fmt::Display) -> Error {
     Error::Failed(e.to_string())
 }
 
-fn write(store: &Store, dir: &Path, detailed: bool, stop: Arc<AtomicBool>, tell: &(dyn Fn(Stage) + Sync)) -> Result<(), Error> {
+fn write(store: &Store, dir: &Path, detailed: bool, stop: Arc<AtomicBool>, tell: &(dyn Fn(Stage) + Sync)) -> Result<Kept, Error> {
     let rec = records::open(dir, std::time::SystemTime::now()).map_err(text)?;
     let talk = Talk::of(&rec);
-    let m = model(store).ok_or_else(|| text("no model"))?;
-    let (folder, _lease) = store.lease(m).map_err(|s| Error::Failed(format!("{}: {s:?}", m.id)))?;
-    let setup = server::Setup {
-        exe: catalog::llama::server(m, &folder).map_err(text)?,
-        model: folder.join(catalog::llama::MODEL),
-        id: m.id.clone(),
-        context: m.context,
-        needs_mb: m.video_mb,
-    };
+    let pick = summary_model::pick(store).ok_or_else(|| text("no model"))?;
+    let (folder, _lease) = store.lease(pick.model).map_err(|s| Error::Failed(format!("{}: {s:?}", pick.model.id)))?;
+    let setup = pick.setup(&folder).map_err(text)?;
     let server = server::Server::start(&setup, stop)?;
     let s = summary::make(&talk, &server, detailed, &|s| tell(Stage::Working(s)))?;
+    let _one = files();
     if Summary::load(&rec).is_err() {
         // it may hold the user's own words
         std::fs::rename(dir.join(summary::FILE), dir.join("summary-unread.json")).map_err(text)?;
     }
-    s.save(&rec).map_err(Error::Failed)
+    compare::keep(&rec, &talk, &s).map_err(Error::Failed)
 }
 
 impl Summaries {
     /// `moved`: the summary of some record got further (see `stage`).
     pub fn start(store: Store, free: Free, moved: Tick) -> Result<Summaries, String> {
-        Summaries::with(Box::new(move |dir, detailed, stop, tell| write(&store, dir, detailed, stop, tell)), free, moved)
+        Summaries::with(Box::new(move |dir, detailed, stop, tell| write(&store, dir, detailed, stop, tell)), free, moved, ROOM)
     }
 
-    fn with(work: Work, free: Free, moved: Tick) -> Result<Summaries, String> {
+    fn with(work: Work, free: Free, moved: Tick, room: Duration) -> Result<Summaries, String> {
         let shared: Arc<Shared> = Arc::default();
         let mine = shared.clone();
         std::thread::Builder::new()
@@ -104,7 +145,7 @@ impl Summaries {
                     moved();
                     let tell = |stage: Stage| {
                         if let Some(r) = lock(&mine).running.as_mut() {
-                            r.2 = stage;
+                            r.stage = stage;
                         }
                         moved();
                     };
@@ -113,11 +154,16 @@ impl Summaries {
                         let mut s = lock(&mine);
                         s.running = None;
                         match r {
-                            // also when its record was deleted under it
-                            Err(e) if e != Error::Stopped && !job.stop.load(Ordering::SeqCst) => {
+                            // stopped, also when its record was deleted under it
+                            _ if job.stop.load(Ordering::SeqCst) => {}
+                            Ok(Kept::Same) => {
+                                s.same.insert(job.dir);
+                            }
+                            Ok(_) | Err(Error::Stopped) => {}
+                            Err(Error::NoRoom { .. }) if job.auto => s.later.push((Instant::now() + room, job)),
+                            Err(e) => {
                                 s.failed.insert(job.dir, e);
                             }
-                            _ => {}
                         }
                     }
                     moved();
@@ -129,24 +175,46 @@ impl Summaries {
 
     /// Queues the summary of `dir`; nothing when it is asked already.
     pub fn add(&self, dir: PathBuf, detailed: bool) {
+        self.queue(dir, detailed, false);
+    }
+
+    /// The same by the rules, for a record without a summary: not after the user stopped it or it failed.
+    pub fn add_auto(&self, dir: PathBuf, detailed: bool) {
+        self.queue(dir, detailed, true);
+    }
+
+    fn queue(&self, dir: PathBuf, detailed: bool, auto: bool) {
         let mut s = lock(&self.0);
-        if s.waiting.iter().any(|j| j.dir == dir) || s.running.as_ref().is_some_and(|r| r.0 == dir && !r.1.load(Ordering::SeqCst)) {
+        if s.waiting.iter().any(|j| j.dir == dir) || s.running.as_ref().is_some_and(|r| r.is(&dir)) {
             return;
         }
-        s.failed.remove(&dir);
-        s.waiting.push_back(Job { dir, detailed, stop: Arc::default() });
+        if auto && (s.refused.contains(&dir) || s.failed.contains_key(&dir) || s.later.iter().any(|(_, j)| j.dir == dir)) {
+            return;
+        }
+        s.forget(&dir);
+        s.waiting.push_back(Job { dir, detailed, auto, stop: Arc::default() });
         self.0.came.notify_all();
+    }
+
+    /// Those begun by the rules and not finished.
+    pub fn autos(&self) -> Vec<PathBuf> {
+        let s = lock(&self.0);
+        let queued = s.waiting.iter().chain(s.later.iter().map(|(_, j)| j)).filter(|j| j.auto).map(|j| j.dir.clone());
+        queued.chain(s.running.iter().filter(|r| r.auto && r.is(&r.dir)).map(|r| r.dir.clone())).collect()
+    }
+
+    /// The rules do not want it any more; they may again.
+    pub fn drop_auto(&self, dir: &Path) {
+        lock(&self.0).end(dir);
     }
 
     /// Stops the summary of `dir`, running or waiting, and forgets why it failed.
     pub fn stop(&self, dir: &Path) {
         let mut s = lock(&self.0);
-        s.waiting.retain(|j| j.dir != dir);
-        s.failed.remove(dir);
-        if let Some((d, stop, _)) = &s.running
-            && d == dir
-        {
-            stop.store(true, Ordering::SeqCst);
+        let ended = s.end(dir);
+        s.forget(dir);
+        if ended {
+            s.refused.insert(dir.to_path_buf());
         }
     }
 
@@ -159,13 +227,41 @@ impl Summaries {
     pub fn stage(&self, dir: &Path) -> Option<Stage> {
         let s = lock(&self.0);
         // one stopped may take a moment to end, and be asked again meanwhile
-        if let Some((_, _, stage)) = s.running.as_ref().filter(|r| r.0 == dir && !r.1.load(Ordering::SeqCst)) {
-            return Some(stage.clone());
+        if let Some(r) = s.running.as_ref().filter(|r| r.is(dir)) {
+            return Some(r.stage.clone());
         }
         if s.waiting.iter().any(|j| j.dir == dir) {
             return Some(Stage::Waiting);
         }
+        if s.later.iter().any(|(_, j)| j.dir == dir) {
+            return Some(Stage::NoRoomYet);
+        }
+        if s.same.contains(dir) {
+            return Some(Stage::Same);
+        }
         s.failed.get(dir).cloned().map(Stage::Failed)
+    }
+}
+
+impl State {
+    /// How the last one of `dir` ended, told or not.
+    fn forget(&mut self, dir: &Path) {
+        self.failed.remove(dir);
+        self.same.remove(dir);
+        self.refused.remove(dir);
+        self.later.retain(|(_, j)| j.dir != dir);
+    }
+
+    /// Ends the one of `dir`, wherever it is; true: there was one.
+    fn end(&mut self, dir: &Path) -> bool {
+        let before = self.waiting.len() + self.later.len();
+        self.waiting.retain(|j| j.dir != dir);
+        self.later.retain(|(_, j)| j.dir != dir);
+        if let Some(r) = self.running.as_ref().filter(|r| r.is(dir)) {
+            r.stop.store(true, Ordering::SeqCst);
+            return true;
+        }
+        self.waiting.len() + self.later.len() < before
     }
 }
 
@@ -173,8 +269,16 @@ impl Summaries {
 fn next(shared: &Shared, free: &Free) -> Job {
     let mut s = lock(shared);
     loop {
+        let now = Instant::now();
+        while let Some(i) = s.later.iter().position(|(t, _)| *t <= now) {
+            let (_, job) = s.later.remove(i);
+            s.waiting.push_back(job);
+        }
         if s.waiting.is_empty() {
-            s = shared.came.wait(s).unwrap_or_else(|e| e.into_inner());
+            s = match s.later.iter().map(|(t, _)| *t).min() {
+                Some(t) => shared.came.wait_timeout(s, t - now).unwrap_or_else(|e| e.into_inner()).0,
+                None => shared.came.wait(s).unwrap_or_else(|e| e.into_inner()),
+            };
             continue;
         }
         // asked without the lock: `free` takes locks of its own
@@ -186,15 +290,18 @@ fn next(shared: &Shared, free: &Free) -> Job {
             continue;
         }
         if let Some(j) = s.waiting.pop_front() {
-            s.running = Some((j.dir.clone(), j.stop.clone(), Stage::Starting));
+            s.running = Some(Running { dir: j.dir.clone(), auto: j.auto, stop: j.stop.clone(), stage: Stage::Starting });
             return j;
         }
     }
 }
 
-/// The record's summary as its page needs it; an unreadable file is told, never taken for none.
+/// The record's summary with the names of now; an unreadable file is told, never taken for none.
 pub fn of(rec: &records::Record) -> Result<Option<(Summary, Talk)>, String> {
-    Ok(Summary::load(rec)?.map(|s| (s, Talk::of(rec))))
+    Ok(Summary::load(rec)?.map(|s| {
+        let talk = Talk::of(rec);
+        (s.named(&talk), talk)
+    }))
 }
 
 #[cfg(test)]
@@ -217,10 +324,12 @@ mod tests {
                     }
                     Err(text("the record is gone"))
                 }
-                _ => Ok(()),
+                Some("same") => Ok(Kept::Same),
+                Some("full") => Err(Error::NoRoom { needed_mb: 2, free_mb: Some(1) }),
+                _ => Ok(Kept::First),
             }
         });
-        let s = Summaries::with(work, Box::new(move || free.load(Ordering::SeqCst)), Arc::new(|| {})).unwrap();
+        let s = Summaries::with(work, Box::new(move || free.load(Ordering::SeqCst)), Arc::new(|| {}), Duration::from_millis(300)).unwrap();
         (s, rx)
     }
 
@@ -282,6 +391,46 @@ mod tests {
         began.recv_timeout(Duration::from_secs(5)).unwrap();
         until(|| matches!(s.stage(&long), Some(Stage::Working(_))));
         s.stop(&long);
+    }
+
+    #[test]
+    fn one_made_by_itself_waits_for_room_and_the_users_stop_holds() {
+        let (s, began) = worker(Arc::new(AtomicBool::new(true)));
+        let (full, long) = (PathBuf::from("full"), PathBuf::from("long"));
+        let next = || began.recv_timeout(Duration::from_secs(5)).unwrap();
+        s.add_auto(full.clone(), false);
+        assert_eq!((next(), next()), (full.clone(), full.clone()), "tried again");
+        until(|| s.stage(&full) == Some(Stage::NoRoomYet));
+        assert!(!s.busy(), "a wait of minutes holds nothing up");
+        assert_eq!(s.autos(), std::slice::from_ref(&full));
+        s.drop_auto(&full);
+        assert_eq!((s.stage(&full), s.autos().len()), (None, 0));
+        s.add(full.clone(), false);
+        assert_eq!(next(), full);
+        until(|| matches!(s.stage(&full), Some(Stage::Failed(_))));
+        s.add_auto(full.clone(), false);
+        assert!(began.recv_timeout(Duration::from_millis(100)).is_err(), "one that failed is not repeated by itself");
+        s.add_auto(long.clone(), false);
+        assert_eq!(next(), long);
+        s.stop(&long);
+        s.add_auto(long.clone(), false);
+        assert!(began.recv_timeout(Duration::from_millis(100)).is_err() && s.stage(&long).is_none(), "the user stopped it");
+        s.add(long.clone(), false);
+        assert_eq!(next(), long);
+        assert!(s.autos().is_empty(), "asked by the user: the rules do not end it");
+        s.stop(&long);
+    }
+
+    #[test]
+    fn the_same_again_is_told_until_it_is_seen() {
+        let (s, _began) = worker(Arc::new(AtomicBool::new(true)));
+        let same = PathBuf::from("same");
+        s.add(same.clone(), false);
+        until(|| s.stage(&same) == Some(Stage::Same));
+        s.stop(&same);
+        assert_eq!(s.stage(&same), None);
+        s.add_auto(same.clone(), false);
+        until(|| s.stage(&same) == Some(Stage::Same));
     }
 
     #[test]

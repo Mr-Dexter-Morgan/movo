@@ -774,3 +774,30 @@ msgstr "{} GB of video memory"
 
 msgid "Програма, що її запускає"
 msgstr "Program that runs it"
+
+msgid "Залежать від файлу"
+msgstr "Depend on the file"
+
+msgid "Залежить від файлу"
+msgstr "Depends on the file"
+
+msgid "Модель для підсумків"
+msgstr "Model for summaries"
+
+msgid "Моделі GGUF"
+msgstr "GGUF models"
+
+msgid "Нікому"
+msgstr "Nobody"
+
+msgid "Підсумки записів розмов. Файл GGUF з вашого диска, працює на відеокарті"
+msgstr "Summaries of recorded conversations. A GGUF file from your disk, runs on the video card"
+
+msgid "Підсумок почнеться, коли у відеокарти звільниться пам’ять"
+msgstr "The summary will start when the video card has free memory"
+
+msgid "Свій файл моделі"
+msgstr "Your own model file"
+
+msgid "Це не модель GGUF. Виберіть інший файл."
+msgstr "This is not a GGUF model. Choose another file."

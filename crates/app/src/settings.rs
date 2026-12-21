@@ -102,6 +102,10 @@ pub struct Settings {
     pub records_model: String,
     /// The pass's languages, as `lang`; empty: the dictation's (`records_langs`).
     pub records_lang: String,
+    /// The model that writes summaries: a catalog id. Empty, or one that is not ready: the first that is.
+    pub summary_model: String,
+    /// The user's own model file (GGUF) for `gguf` of the catalog; empty: none.
+    pub summary_file: String,
     /// Save each dictation's audio and text for diagnostics (`keep`).
     pub keep_dictations: bool,
     /// New versions are looked for once a day and offered (off: only when asked).
@@ -156,6 +160,8 @@ impl Default for Settings {
             records_delete_on_uninstall: false,
             records_model: catalog::BUILT_IN.into(),
             records_lang: String::new(),
+            summary_model: String::new(),
+            summary_file: String::new(),
             keep_dictations: false,
             check_updates: true,
             auto_update: true,
@@ -342,6 +348,11 @@ impl Settings {
                 let s = v.as_str()?;
                 (!s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).then(|| s.to_string())
             }),
+            summary_model: r.get("summary_model", d.summary_model, |v| {
+                let s = v.as_str()?;
+                s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).then(|| s.to_string())
+            }),
+            summary_file: r.get("summary_file", d.summary_file, |v| v.as_str().map(str::to_string)),
             records_lang: r.get("records_lang", d.records_lang, |v| {
                 let s = v.as_str()?;
                 if s.trim().is_empty() {
@@ -405,6 +416,8 @@ impl Settings {
             ("records_delete_on_uninstall", json!(self.records_delete_on_uninstall)),
             ("records_model", json!(self.records_model)),
             ("records_lang", json!(self.records_lang)),
+            ("summary_model", json!(self.summary_model)),
+            ("summary_file", json!(self.summary_file)),
             ("keep_dictations", json!(self.keep_dictations)),
             ("check_updates", json!(self.check_updates)),
             ("auto_update", json!(self.auto_update)),

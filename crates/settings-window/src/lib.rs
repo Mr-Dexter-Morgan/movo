@@ -16,12 +16,14 @@ mod compare;
 mod agents;
 mod people;
 mod summary;
+mod summary_rules;
 mod swaps;
 mod track;
 pub mod whatsnew;
 
 pub use agents::{AgentsAction, AgentsView, Allowed, agents, agents_copied};
-pub use summary::{SummaryAction, SummaryLine, SummaryState, SummaryView, summary};
+pub use summary::{SummaryAction, SummaryChange, SummaryLine, SummaryPart, SummaryPoint, SummaryState, SummaryView, summary};
+pub use summary_rules::{SummaryRule, SummaryRulesView, summary_rules};
 pub use swaps::replacements;
 pub use people::{Contact, Contacts, PeopleAction, people};
 
@@ -300,6 +302,10 @@ pub struct ModelInfo {
     pub in_use: bool,
     /// it can write records' text
     pub records: bool,
+    /// it can write summaries
+    pub summaries: bool,
+    /// it is a file of the user's own: its path, "" not chosen yet
+    pub own: Option<String>,
 }
 
 /// The phase of the conversation recording, for the section's button.
@@ -363,6 +369,11 @@ pub struct Hooks {
     pub record_choose: Box<dyn Fn(String, Choice)>,
     /// (record key, what is asked) on the summary's tab: answer with `summary`
     pub summary: Box<dyn Fn(String, SummaryAction)>,
+    /// how summaries are made and which are by themselves: answer later, outside the call, with `summary_rules`
+    pub summary_rule: Box<dyn Fn(SummaryRule)>,
+    /// the model chosen for summaries, and a file of the user's own for them: answer later with `models`
+    pub summary_model: Box<dyn Fn(String)>,
+    pub summary_file: Box<dyn Fn(std::path::PathBuf)>,
     /// an audio or video file chosen after Імпортувати: answer with `records` and the new record's `record_page`
     pub record_import: Box<dyn Fn(std::path::PathBuf)>,
     /// (record key, speaker key, new name trimmed; empty: back to the usual name): answer later, outside the call,
@@ -460,6 +471,7 @@ struct Open {
     agents: AgentsView,
     swaps: swaps::State,
     summary: summary::State,
+    summary_rules: SummaryRulesView,
 }
 
 thread_local! {
@@ -672,7 +684,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
         });
     });
     ui.on_record_import(|| {
-        let Some(file) = open_dialog() else { return };
+        let Some(file) = open_dialog(texts::tr("Імпортувати розмову"), texts::tr("Аудіо та відео"), IMPORT_TYPES) else { return };
         with(|o| (o.hooks.record_import)(file));
     });
     ui.on_record_rename(|speaker, name| {
@@ -709,6 +721,14 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     agents::connect(&ui);
     swaps::connect(&ui);
     summary::connect(&ui);
+    summary_rules::connect(&ui);
+    ui.on_summary_model_chosen(|id| {
+        with(|o| (o.hooks.summary_model)(id.into()));
+    });
+    ui.on_summary_file_asked(|| {
+        let Some(file) = open_dialog(texts::tr("Модель для підсумків"), texts::tr("Моделі GGUF"), "*.gguf") else { return };
+        with(|o| (o.hooks.summary_file)(file));
+    });
     ui.on_record_note_seen(|key| {
         with(|o| (o.hooks.record_note_seen)(key.into()));
     });
@@ -757,7 +777,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     when_made(&ui);
     let compare_rows: Rc<VecModel<CompareRow>> = Default::default();
     ui.set_compare_rows(compare_rows.clone().into());
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, picks: Default::default(), compare_rows, speakers, lines, rows: vec![], found: None, people: Default::default(), agents: Default::default(), swaps: Default::default(), summary: Default::default() }));
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, picks: Default::default(), compare_rows, speakers, lines, rows: vec![], found: None, people: Default::default(), agents: Default::default(), swaps: Default::default(), summary: Default::default(), summary_rules: Default::default() }));
     people(Contacts::default());
     // a new window has no search: one typed in a window closed since no longer holds
     with(|o| (o.hooks.record_search)(String::new()));
@@ -968,8 +988,10 @@ pub fn pass_card(card: Option<PassCard>) {
 }
 
 /// Моделі as they are now, and the room the downloaded ones take («677 МБ»).
-pub fn models(list: &[ModelInfo], total: &str) {
+pub fn models(list: &[ModelInfo], total: &str, summary_model: &str) {
     with(|o| {
+        o.ui.set_summary_model(summary_model.into());
+        o.ui.set_summary_model_first(list.iter().find(|m| m.summaries).map(|m| m.id.as_str().into()).unwrap_or_default());
         let rows: Vec<ModelRow> = list
             .iter()
             .map(|m| ModelRow {
@@ -993,6 +1015,9 @@ pub fn models(list: &[ModelInfo], total: &str) {
                 problem: m.problem.as_str().into(),
                 in_use: m.in_use,
                 records: m.records,
+                summaries: m.summaries,
+                own: m.own.is_some(),
+                file: m.own.as_deref().unwrap_or_default().into(),
             })
             .collect();
         // the open model stays open
@@ -1291,9 +1316,9 @@ fn handle(ui: &SettingsWindow) -> Option<windows::Win32::Foundation::HWND> {
 /// The audio and video files an import offers first (any other file can be chosen too).
 pub const IMPORT_TYPES: &str = "*.mp3;*.m4a;*.aac;*.wav;*.flac;*.wma;*.ogg;*.oga;*.opus;*.mp4;*.m4v;*.mov;*.wmv;*.webm;*.mkv;*.3gp;*.amr";
 
-/// Importing a record: the audio or video file the person chose (None: cancelled). Runs a modal dialog on the UI
+/// The file the person chose, of `types` first (None: cancelled). Runs a modal dialog on the UI
 /// thread, owned by the window.
-fn open_dialog() -> Option<std::path::PathBuf> {
+fn open_dialog(title: &str, kind: &str, types: &str) -> Option<std::path::PathBuf> {
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
     use windows::Win32::UI::Shell::{FileOpenDialog, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, IFileOpenDialog, SIGDN_FILESYSPATH};
@@ -1301,7 +1326,7 @@ fn open_dialog() -> Option<std::path::PathBuf> {
     let owner = owner();
     // the strings live until the dialog is gone
     let names = [
-        (HSTRING::from(texts::tr("Аудіо та відео")), HSTRING::from(IMPORT_TYPES)),
+        (HSTRING::from(kind), HSTRING::from(types)),
         (HSTRING::from(texts::tr("Усі файли")), HSTRING::from("*.*")),
     ];
     let filters: Vec<COMDLG_FILTERSPEC> =
@@ -1312,7 +1337,7 @@ fn open_dialog() -> Option<std::path::PathBuf> {
         let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         d.SetFileTypes(&filters).ok()?;
         d.SetFileTypeIndex(1).ok()?;
-        d.SetTitle(&HSTRING::from(texts::tr("Імпортувати розмову"))).ok()?;
+        d.SetTitle(&HSTRING::from(title)).ok()?;
         let opts = d.GetOptions().ok()?;
         d.SetOptions(opts | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM).ok()?;
         d.Show(owner).ok()?;

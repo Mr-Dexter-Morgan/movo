@@ -13,6 +13,8 @@ use catalog::{Model, Role, Task};
 use settings_window::{ModelInfo, ModelState};
 use texts::{tr, trf};
 
+use crate::summary_model;
+
 /// The models folder of this copy (`init`).
 static STORE: OnceLock<Store> = OnceLock::new();
 
@@ -65,7 +67,9 @@ fn decimal(x: f64) -> String {
 }
 
 fn about(m: &Model) -> String {
-    if m.does(Task::Summaries) {
+    if m.takes_file() {
+        tr("Підсумки записів розмов. Файл GGUF з вашого диска, працює на відеокарті").into()
+    } else if m.does(Task::Summaries) {
         tr("Підсумки записів розмов. Працює на відеокарті").into()
     } else if m.does(Task::Dictation) && m.does(Task::Records) {
         tr("Диктування й записи розмов").into()
@@ -131,11 +135,16 @@ pub fn list() -> (Vec<ModelInfo>, String) {
             };
             ModelInfo {
                 id: m.id.clone(),
-                name: m.name.clone(),
+                name: if m.takes_file() { tr("Свій файл моделі").into() } else { m.name.clone() },
                 about: about(m),
-                languages: if m.languages.is_empty() { tr("Багато мов, зокрема українська й англійська").into() } else { crate::settings_form::langs_label(&m.languages) },
+                languages: if m.takes_file() { tr("Залежать від файлу").into() } else if m.languages.is_empty() { tr("Багато мов, зокрема українська й англійська").into() } else { crate::settings_form::langs_label(&m.languages) },
                 size: size_label(m.disk_bytes),
-                memory: if m.video_mb > 0 {
+                memory: if m.takes_file() {
+                    match summary_model::own_file().map(|f| summary_model::needs_mb(&f)) {
+                        Some(mb) if mb > 0 => trf("{} ГБ відеопам’яті", &[&decimal(mb as f64 / 1024.0)]),
+                        _ => tr("Залежить від файлу").into(),
+                    }
+                } else if m.video_mb > 0 {
                     trf("{} ГБ відеопам’яті", &[&decimal(m.video_mb as f64 / 1024.0)])
                 } else if let Some(long) = m.memory_long_mb {
                     trf("{}–{} ГБ", &[&decimal(m.memory_mb as f64 / 1000.0), &decimal(long as f64 / 1000.0)])
@@ -154,6 +163,8 @@ pub fn list() -> (Vec<ModelInfo>, String) {
                 problem: problems.get(&m.id).cloned().unwrap_or_default(),
                 in_use: catalog::store::in_use(&m.id),
                 records: m.does(Task::Records),
+                summaries: m.does(Task::Summaries),
+                own: m.takes_file().then(|| summary_model::own_file().map_or(String::new(), |f| f.display().to_string())),
             }
         })
         .collect();
@@ -179,7 +190,8 @@ fn changed() {
 /// The window's list made again (from any thread).
 pub fn refresh() {
     let (rows, total) = list();
-    pill::on_ui(move || settings_window::models(&rows, &total));
+    let picked = store().and_then(summary_model::pick).map_or("", |p| p.model.id.as_str());
+    pill::on_ui(move || settings_window::models(&rows, &total, picked));
 }
 
 /// Starts downloading model `id` (nothing when it is downloading already).
@@ -230,6 +242,16 @@ pub fn start(id: &str) {
         lock(running()).remove(&again);
         refresh();
     }
+}
+
+/// What is wrong with model `id`, shown at it ("": nothing).
+pub fn tell(id: &str, problem: &str) {
+    if problem.is_empty() {
+        lock(problems()).remove(id);
+    } else {
+        lock(problems()).insert(id.into(), problem.into());
+    }
+    refresh();
 }
 
 /// Cancels model `id`'s download: what came is deleted.

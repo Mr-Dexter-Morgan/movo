@@ -77,6 +77,7 @@ pub fn make(t: &Talk, m: &dyn Model, detailed: bool, tell: Tell) -> Result<Summa
     s.made = records::stamp(std::time::SystemTime::now()).unwrap_or_default();
     s.detailed = detailed;
     s.of = t.mark();
+    s.names = t.lines.iter().map(|l| (l.key.clone(), l.name.clone())).collect();
     Ok(s)
 }
 
@@ -225,7 +226,14 @@ fn by_topic(t: &Talk, m: &dyn Model, whole: bool, tell: Tell) -> Result<Summary,
         Ok((*p, r))
     })?;
     for p in CHECK {
-        *all.part_mut(p) = kept.iter().filter(|k| k.0 == p).filter_map(|k| k.1.clone()).collect();
+        let points = all.part_mut(p);
+        points.clear();
+        for x in kept.iter().filter(|k| k.0 == p).filter_map(|k| k.1.as_ref()) {
+            // two notes of one thing may come out of the check the same
+            if !points.iter().any(|o| o.text == x.text && o.at.iter().any(|a| x.at.contains(a))) {
+                points.push(x.clone());
+            }
+        }
     }
     if whole {
         return Ok(shown(&all));
@@ -294,7 +302,7 @@ mod tests {
             } else if q.user.contains("Notes of the parts") {
                 r#"{"about":"all of it"}"#.into()
             } else {
-                format!(r#"{{"about":"p{first}","decisions":[{{"text":"right {first}","lines":[{first}]}},{{"text":"wrong {first}","lines":[{first}]}}],"tasks":[],"questions":[{{"text":"q {first}","lines":[{first}]}}]}}"#)
+                format!(r#"{{"about":"p{first}","decisions":[{{"text":"right {first}","lines":[{first}]}},{{"text":"wrong {first}","lines":[{first}]}},{{"text":"right too {first}","lines":[{first}]}}],"tasks":[],"questions":[{{"text":"q {first}","lines":[{first}]}}]}}"#)
             };
             for i in 1..=a.len() {
                 heard(Heard::Text(&a[..i]));
@@ -313,11 +321,11 @@ mod tests {
             let (m, steps) = (Stand::new(32768), Mutex::new(vec![]));
             let s = make(&long(SHORT - 1), &m, detailed, &|s| lock(&steps).push(s)).unwrap();
             assert_eq!(lock(&m.asked).len(), 1);
-            assert_eq!((s.about.as_str(), s.decisions.len(), s.detailed, s.model.as_str()), ("p1", 2, false, "stand"));
+            assert_eq!((s.about.as_str(), s.decisions.len(), s.detailed, s.model.as_str()), ("p1", 3, false, "stand"));
             let steps = steps.into_inner().unwrap();
             assert_eq!((steps[0].step, steps[0].percent), (Step::Reading, Some(50)));
             let counts: Vec<usize> = steps[1..].iter().map(|s| s.so_far.decisions.len() + s.so_far.questions.len()).collect();
-            assert_eq!(counts, [0, 0, 1, 2, 3], "nothing, what it is about, then points one by one");
+            assert_eq!(counts, [0, 0, 1, 2, 3, 4], "nothing, what it is about, then points one by one");
         }
     }
 
@@ -325,7 +333,7 @@ mod tests {
     fn a_long_talk_in_detail_is_split_checked_and_its_questions_gone_through() {
         let (m, steps) = (Stand::new(32768), Mutex::new(vec![]));
         let s = make(&long(200), &m, true, &|s| lock(&steps).push(s.percent)).unwrap();
-        assert_eq!((m.count("into its topics"), m.count("A note from"), m.count("noted as open"), m.count("Notes of the parts")), (1, 4, 0, 0));
+        assert_eq!((m.count("into its topics"), m.count("A note from"), m.count("noted as open"), m.count("Notes of the parts")), (1, 6, 0, 0));
         assert!(s.detailed && s.about == "p1");
         assert_eq!(s.decisions.iter().map(|d| (d.text.as_str(), d.at[0])).collect::<Vec<_>>(), [("checked", 0.0), ("checked", 500.0)]);
         assert_eq!(s.questions.iter().map(|q| q.text.as_str()).collect::<Vec<_>>(), ["q 1"]);

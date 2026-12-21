@@ -26,7 +26,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use texts::swap::{Replacements, Swap};
-use settings_window::{Swaps, Summary, SummaryAction, SummaryLine, SummaryState, SummaryView, Agents, AgentsAction, AgentsView, Allowed, Contact, Contacts, Form, Hooks, People, PeopleAction};
+use settings_window::{Swaps, Summary, SummaryAction, SummaryChange, SummaryLine, SummaryPart, SummaryPoint, SummaryRule, SummaryRules, SummaryRulesView, SummaryState, SummaryView, Agents, AgentsAction, AgentsView, Allowed, Contact, Contacts, Form, Hooks, People, PeopleAction};
 
 /// The program's changelog reader, for the «Що нового» tour.
 #[path = "../../app/src/changelog.rs"]
@@ -179,6 +179,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (sum, playback, choose, people, form) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
+    let (rule, writer) = (asked.clone(), asked.clone());
     let (swaps, agents, back, seen, chosen) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (m1, m2, m3, m4, t1, s1) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
@@ -214,6 +215,8 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         record_retry: Box::new(move |k, n| r8.borrow_mut().push(format!("retry {k} {n}"))),
         record_choose: Box::new(move |k, what| choose.borrow_mut().push(format!("choose {k} {what:?}"))),
         summary: Box::new(move |k, a| sum.borrow_mut().push(format!("summary {k} {a:?}"))),
+        summary_rule: Box::new(move |r| rule.borrow_mut().push(format!("rule {r:?}"))),
+        summary_model: Box::new(move |id| writer.borrow_mut().push(format!("summary model {id}"))),
         record_delete_audio: Box::new(move |k| r9.borrow_mut().push(format!("delete audio {k}"))),
         model_download: Box::new(move |id| m1.borrow_mut().push(format!("download {id}"))),
         model_cancel: Box::new(move |id| m2.borrow_mut().push(format!("cancel {id}"))),
@@ -250,6 +253,9 @@ fn quiet_hooks() -> Hooks {
         record_import: Box::new(|_| {}),
         record_choose: Box::new(|_, _| {}),
         summary: Box::new(|_, _| {}),
+        summary_rule: Box::new(|_| {}),
+        summary_model: Box::new(|_| {}),
+        summary_file: Box::new(|_| {}),
         record_delete_audio: Box::new(|_| {}),
         update_check: Box::new(|| {}),
         update_notes: Box::new(|| {}),
@@ -291,6 +297,8 @@ fn show_models(percent: Option<f32>) {
                 problem: String::new(),
                 in_use: false,
                 records: true,
+                summaries: false,
+                own: None,
             },
             ModelInfo {
                 id: "parakeet-uk".into(),
@@ -313,10 +321,38 @@ fn show_models(percent: Option<f32>) {
                 problem: String::new(),
                 in_use: false,
                 records: true,
+                summaries: false,
+                own: None,
             },
         ],
         &mb(if percent == Some(100.0) { 677 } else { 37 }),
+        "",
     );
+}
+
+/// The two that write summaries, both ready; the first is used.
+fn language_models() {
+    use settings_window::{ModelInfo, ModelState};
+    use texts::tr;
+    let one = |id: &str, name: &str, own: Option<&str>| ModelInfo {
+        id: id.into(),
+        name: name.into(),
+        about: tr("Підсумки записів розмов. Працює на відеокарті").into(),
+        languages: tr("Багато мов, зокрема українська й англійська").into(),
+        size: "2,6".into(),
+        memory: texts::trf("{} ГБ відеопам’яті", &[&3]),
+        license: "Apache 2.0".into(),
+        license_url: "https://example.com".into(),
+        credits: vec!["llama.cpp".into()],
+        state: ModelState::Ready,
+        percent: 100.0,
+        problem: String::new(),
+        in_use: false,
+        records: false,
+        summaries: true,
+        own: own.map(str::to_string),
+    };
+    settings_window::models(&[one("qwen3.5-4b", "Qwen3.5 4B", None), one("gguf", tr("Свій файл моделі"), Some(r"D:\Моделі\my-model-Q4_K_M.gguf"))], "5,2", "qwen3.5-4b");
 }
 
 const OPENED: &str = "2026-12-05_16-30-00";
@@ -380,27 +416,50 @@ fn show_records_with(minutes: u32) {
     );
 }
 
-/// The done sample record opened for the pictures: a short talk between named people, with the player.
-/// The first `points` points of that record's summary.
+/// The first `points` lines of the open sample record's summary.
 fn summary_view(state: SummaryState, points: usize) -> SummaryView {
     let en = texts::current() == texts::Lang::En;
-    let point = |uk: &str, e: &str, note: (&str, &str), line: usize| SummaryLine::Point {
-        text: if en { e } else { uk }.into(),
-        note: if en { note.1 } else { note.0 }.into(),
-        time: format!("00:00:{:02}", line * 5),
-        line: Some(line),
+    let point = |part: SummaryPart, at: usize, uk: &str, e: &str, who: &str, note: (&str, &str), line: usize| {
+        let note = if en { note.1 } else { note.0 };
+        SummaryLine::Point(SummaryPoint {
+            part,
+            at,
+            text: if en { e } else { uk }.into(),
+            note: note.into(),
+            who: who.into(),
+            due: note.split(" · ").nth(1).unwrap_or_default().into(),
+            time: if line > 0 { format!("00:00:{:02}", line * 5) } else { String::new() },
+            line: (line > 0).then_some(line),
+        })
     };
+    use SummaryPart::{About, Decisions, Tasks};
     let head = |uk: &str, e: &str| SummaryLine::Heading(if en { e } else { uk }.into());
     let lines = [
         head("Головне", "Main points"),
-        SummaryLine::Text(if en { "What is left before the release on Thursday, and who does it." } else { "Обговорили, що лишилося до випуску в четвер, і розподілили роботу." }.into()),
+        point(About, 0, "Обговорили, що лишилося до випуску в четвер, і розподілили роботу.", "What is left before the release on Thursday, and who does it.", "", ("", ""), 0),
         head("Рішення", "Decisions"),
-        point("Випуск у четвер.", "The release is on Thursday.", ("", ""), 2),
+        point(Decisions, 0, "Випуск у четвер.", "The release is on Thursday.", "", ("", ""), 2),
         head("Завдання", "Tasks"),
-        point("Підготувати тексти сторінки завантаження.", "Write the texts of the download page.", ("Сергій · до четверга", "James · before Thursday"), 3),
-        point("Зробити нові знімки екрана і надіслати їх Сергієві.", "Take new screenshots and send them to James.", ("Олена · завтра зранку", "Emma · tomorrow morning"), 6),
+        point(Tasks, 0, "Підготувати тексти сторінки завантаження.", "Write the texts of the download page.", "speaker:1", ("Сергій · до четверга", "James · before Thursday"), 3),
+        point(Tasks, 1, "Зробити нові знімки екрана і надіслати їх Сергієві.", "Take new screenshots and send them to James.", "speaker:2", ("Олена · завтра зранку", "Emma · tomorrow morning"), 6),
     ];
-    SummaryView { key: OPENED.into(), state, lines: lines.into_iter().take(points).collect() }
+    let kept = matches!(state, SummaryState::Ready { .. } | SummaryState::Choose);
+    let speakers = [("speaker:1", "Сергій", "James"), ("speaker:2", "Олена", "Emma")].map(|(k, uk, e)| (k.to_string(), if en { e } else { uk }.to_string()));
+    SummaryView { key: OPENED.into(), state, lines: lines.into_iter().take(points).collect(), kept, speakers: speakers.into(), changes: vec![] }
+}
+
+/// Made again: a point the same, one corrected by the user, one only new, one only old.
+fn summary_choice() -> SummaryView {
+    let en = texts::current() == texts::Lang::En;
+    let t = |uk: &str, e: &str| if en { e } else { uk }.to_string();
+    let side = |uk: &str, e: &str, nuk: &str, ne: &str| Some((t(uk, e), t(nuk, ne)));
+    let changes = vec![
+        SummaryChange { heading: Some(t("Рішення", "Decisions")), same: true, old: side("Випуск у четвер.", "The release is on Thursday.", "", ""), new: side("Випуск у четвер.", "The release is on Thursday.", "", ""), keeps_old: false },
+        SummaryChange { heading: Some(t("Завдання", "Tasks")), same: false, old: side("Підготувати тексти сторінки завантаження й новин.", "Write the texts of the download and news pages.", "Сергій · до четверга", "James · before Thursday"), new: side("Підготувати тексти сторінки.", "Write the texts of the page.", "Сергій", "James"), keeps_old: true },
+        SummaryChange { heading: None, same: false, old: None, new: side("Надіслати новини підписникам.", "Send the news to the subscribers.", "Олена", "Emma"), keeps_old: false },
+        SummaryChange { heading: None, same: false, old: side("Зробити нові знімки екрана.", "Take new screenshots.", "Олена", "Emma"), new: None, keeps_old: false },
+    ];
+    SummaryView { changes, ..summary_view(SummaryState::Choose, 7) }
 }
 
 fn show_talk() {
@@ -1783,8 +1842,8 @@ fn main() {
                 shot("record-summary-none");
                 ok(w(|ui| ui.get_summing()) == Some(true), "«Підсумок» takes the place of the text");
                 w(|ui| ui.global::<Summary>().invoke_make());
-                ok(asked.borrow().last().is_some_and(|a| *a == format!("summary {OPENED} {:?}", SummaryAction::Make)), "«Зробити підсумок» asks for the open record");
-                settings_window::summary(SummaryView { key: "another".into(), ..summary_view(SummaryState::Ready { outdated: false }, 7) });
+                ok(asked.borrow().last().is_some_and(|a| *a == format!("summary {OPENED} {:?}", SummaryAction::Make(None))), "«Зробити підсумок» asks for the open record");
+                settings_window::summary(SummaryView { key: "another".into(), ..summary_view(SummaryState::Ready { outdated: false, same: false }, 7) });
                 ok(w(|ui| ui.global::<Summary>().get_state()) == Some(1), "the summary of another record is not shown");
                 settings_window::summary(summary_view(SummaryState::Working { text: texts::tr("Читаю розмову…").into(), percent: Some(45) }, 0));
             }
@@ -1794,7 +1853,7 @@ fn main() {
             }
             134 => {
                 shot("record-summary-writing");
-                settings_window::summary(summary_view(SummaryState::Ready { outdated: false }, 7));
+                settings_window::summary(summary_view(SummaryState::Ready { outdated: false, same: false }, 7));
             }
             135 => {
                 shot("record-summary");
@@ -1805,7 +1864,7 @@ fn main() {
                 shot("record-summary-place");
                 ok(w(|ui| !ui.get_summing() && ui.get_record_mark() == 12 && ui.get_record_scroll() < 0.0) == Some(true), "a point opens the text at its line");
                 w(|ui| ui.global::<Summary>().set_open(true));
-                settings_window::summary(summary_view(SummaryState::Ready { outdated: true }, 7));
+                settings_window::summary(summary_view(SummaryState::Ready { outdated: true, same: false }, 7));
             }
             137 => {
                 shot("record-summary-old");
@@ -1817,12 +1876,84 @@ fn main() {
             }
             139 => {
                 shot("record-summary-no-model");
+                settings_window::summary(summary_view(SummaryState::Ready { outdated: false, same: true }, 7));
+                w(|ui| ui.global::<Summary>().invoke_edit(2, 1));
+            }
+            140 => {
+                shot("record-summary-edit");
+                asked.borrow_mut().clear();
+                keys(&["А", " ", "\"", "\\"]);
+                keys(&[&key(Key::Return)]);
+                let now = asked.borrow().last().cloned().unwrap_or_default();
+                ok(now.contains("Edit") && now.contains("part: Tasks, at: Some(1)") && now.contains(r#"А \"\\"#) && now.contains("speaker:2"), "Enter keeps the point as typed, with its person");
+                ok(w(|ui| ui.global::<Summary>().get_editing()) == Some(false), "and closes the editor");
+                w(|ui| ui.global::<Summary>().invoke_edit(1, -1));
+                keys(&["х", &key(Key::Escape)]);
+                ok(asked.borrow().len() == 1 && w(|ui| ui.global::<Summary>().get_editing()) == Some(false), "Esc leaves everything as it was");
+                w(|ui| ui.global::<Summary>().invoke_stop());
+                ok(asked.borrow().last().is_some_and(|a| a.ends_with("Stop")), "«Гаразд» after the same summary");
+                settings_window::summary(summary_choice());
+            }
+            141 => {
+                shot("record-summary-choose");
+                let rows = || w(|ui| ui.global::<Summary>().get_changes().iter().map(|r| (r.n, r.heading.to_string(), r.keeps_old)).collect::<Vec<_>>()).unwrap();
+                let shown = rows();
+                ok(shown.iter().map(|r| r.0).collect::<Vec<_>>() == [1, 2, 3] && !shown[0].1.is_empty() && shown[1].1.is_empty(), "only what changed, under its heading");
+                ok(shown[0].2 && !shown[1].2 && !shown[2].2 && w(|ui| ui.global::<Summary>().get_mixed()) == Some(true), "the user's own words are picked already");
+                asked.borrow_mut().clear();
+                w(|ui| {
+                    ui.global::<Summary>().invoke_pick(3, true);
+                    ui.global::<Summary>().invoke_choose_picked();
+                    ui.global::<Summary>().invoke_choose(true);
+                    ui.global::<Summary>().invoke_choose(false);
+                    ui.global::<Summary>().set_only_changes(false);
+                    ui.global::<Summary>().invoke_only_changes_toggled();
+                });
+                let want = [SummaryAction::TakePicked(vec![false, true, false, true]), SummaryAction::TakeNew, SummaryAction::KeepOld].map(|a| format!("summary {OPENED} {a:?}"));
+                ok(*asked.borrow() == want, "the picks, all of the new and all of the old");
+                ok(rows().len() == 4, "the same ones too");
+            }
+            142 => {
+                shot("record-summary-choose-all");
                 settings_window::record_page(Some(settings_window::RecordView { key: "next".into(), ..talk_view() }));
                 ok(w(|ui| ui.global::<Summary>().get_rows().row_count() == 0 && !ui.get_summing()) == Some(true), "another record shows nothing of the last one's summary");
                 w(|ui| ui.global::<Summary>().set_open(false));
+                settings_window::record_page(None);
+                settings_window::people(contacts());
+                settings_window::summary_rules(SummaryRulesView { detailed: false, model: false, categories: vec![1], people: vec![(4, true), (5, false)] });
+                w(|ui| ui.set_records_settings(true));
+                // the third tab
+                click(if english { 335.0 } else { 303.0 }, 142.0);
+            }
+            143 => {
+                shot("records-settings-summaries");
+                asked.borrow_mut().clear();
+                let levels = |c: bool| w(|ui| if c { ui.global::<SummaryRules>().get_categories() } else { ui.global::<SummaryRules>().get_people() }.iter().map(|r| (r.id, r.level)).collect::<Vec<_>>()).unwrap();
+                ok(levels(true).contains(&(1, 1)) && levels(true).contains(&(2, 0)) && levels(false) == [(4, 1), (5, 2), (6, 0), (7, 0)], "each rule at its category and person");
+                w(|ui| {
+                    ui.global::<SummaryRules>().invoke_detail(true);
+                    ui.global::<SummaryRules>().invoke_category(2, 1);
+                    ui.global::<SummaryRules>().invoke_person(4, 0);
+                });
+                let want = [SummaryRule::Detailed(true), SummaryRule::Category(2, true), SummaryRule::Person(4, None)].map(|a| format!("rule {a:?}"));
+                ok(*asked.borrow() == want, "the rules asked for");
+                w(|ui| ui.set_records_settings(false));
+                language_models();
+                w(|ui| ui.invoke_summary_models());
+            }
+            144 => {
+                shot("models-summaries");
+                ok(w(|ui| ui.get_page() == 7 && ui.get_model_open() == "qwen3.5-4b") == Some(true), "«Вибрати модель» leads to the first one that writes summaries");
+                w(|ui| ui.set_model_open("gguf".into()));
+            }
+            145 => {
+                shot("models-own-file");
+                asked.borrow_mut().clear();
+                w(|ui| ui.invoke_summary_model_chosen("gguf".into()));
+                ok(*asked.borrow() == ["summary model gguf"], "a file of the user's own is chosen");
                 settings_window::close();
             }
-            141 => {
+            147 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });

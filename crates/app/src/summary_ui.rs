@@ -1,33 +1,57 @@
 //! A record's summary in the words its page shows.
 
 use records::{Record, State};
-use settings_window::{SummaryLine, SummaryState, SummaryView};
-use summary::{Error, Part, Step, Summary, Talk};
+use settings_window::{SummaryAction, SummaryChange, SummaryLine, SummaryPart, SummaryPoint, SummaryState, SummaryView};
+use summary::compare::{self, Choice};
+use summary::{Edit, Error, Part, Point, Step, Summary, Talk};
 use texts::{tr, trf};
 
 use crate::records_ui::key;
 use crate::summaries::{self, Stage};
 
-/// `stage`: where the summary asked for is; `model`: one that writes summaries is downloaded.
+/// `stage`: where the summary asked for is; `model`: one that writes summaries is there.
 pub fn view(r: &Record, stage: Option<Stage>, model: bool) -> SummaryView {
     let talk = Talk::of(r);
     let there = r.meta.state == State::Done && !talk.lines.is_empty() && !records::is_waiting(r);
-    let (state, lines) = match stage {
-        _ if !there => (SummaryState::Hidden, vec![]),
-        // the one before stays to be read
-        Some(Stage::Failed(e)) => (SummaryState::Failed(problem(&e)), summaries::of(r).ok().flatten().map_or(vec![], |(s, t)| lines(&s, &t))),
-        Some(s) => working(s, &talk),
-        None => match summaries::of(r) {
-            Err(e) => (SummaryState::Failed(trf("Підсумок не читається: {}", &[&e])), vec![]),
-            Ok(Some((s, t))) => (SummaryState::Ready { outdated: s.outdated(&t) }, lines(&s, &t)),
-            Ok(None) if model => (SummaryState::None, vec![]),
-            Ok(None) => (SummaryState::NoModel, vec![]),
+    let mut v = SummaryView { key: key(r), state: SummaryState::Hidden, lines: vec![], kept: false, speakers: speakers(&talk), changes: vec![] };
+    if !there {
+        return v;
+    }
+    // the one before stays to be read and corrected while another is made
+    let old = match summaries::of(r) {
+        Ok(o) => o.map(|o| o.0),
+        Err(e) if matches!(stage, None | Some(Stage::Same)) => {
+            v.state = SummaryState::Failed(trf("Підсумок не читається: {}", &[&e]));
+            return v;
+        }
+        Err(_) => None,
+    };
+    v.kept = old.is_some();
+    v.lines = old.as_ref().map_or(vec![], |s| lines(s, &talk));
+    v.state = match stage {
+        Some(Stage::Failed(e)) => SummaryState::Failed(problem(&e)),
+        Some(s @ (Stage::Waiting | Stage::Starting | Stage::Working(_) | Stage::NoRoomYet)) => {
+            if let (None, Stage::Working(w)) = (&old, &s) {
+                v.lines = lines(&w.so_far, &talk);
+            }
+            working(&s)
+        }
+        stage => match old {
+            Some(old) => match compare::waiting(r, &talk) {
+                Some(new) => {
+                    v.changes = changes(&old, &new, &talk);
+                    SummaryState::Choose
+                }
+                None => SummaryState::Ready { outdated: old.outdated(&talk), same: stage == Some(Stage::Same) },
+            },
+            None if model => SummaryState::None,
+            None => SummaryState::NoModel,
         },
     };
-    SummaryView { key: key(r), state, lines }
+    v
 }
 
-fn working(s: Stage, talk: &Talk) -> (SummaryState, Vec<SummaryLine>) {
+fn working(s: &Stage) -> SummaryState {
     let state = |text: &str, percent| SummaryState::Working { text: text.into(), percent };
     match s {
         Stage::Working(s) => {
@@ -36,11 +60,23 @@ fn working(s: Stage, talk: &Talk) -> (SummaryState, Vec<SummaryLine>) {
                 Step::Writing => tr("Пишу підсумок…"),
                 Step::Checking => tr("Перевіряю рішення й завдання…"),
             };
-            (state(text, s.percent), lines(&s.so_far, talk))
+            state(text, s.percent)
         }
-        Stage::Waiting => (state(tr("Підсумок почнеться, коли закінчиться попередня робота"), None), vec![]),
-        _ => (state(tr("Запускаю модель…"), None), vec![]),
+        Stage::Waiting => state(tr("Підсумок почнеться, коли закінчиться попередня робота"), None),
+        Stage::NoRoomYet => state(tr("Підсумок почнеться, коли у відеокарти звільниться пам’ять"), None),
+        _ => state(tr("Запускаю модель…"), None),
     }
+}
+
+/// Everybody heard, in the order they come: (key, name).
+fn speakers(talk: &Talk) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vec![];
+    for l in &talk.lines {
+        if out.iter().all(|s| s.0 != l.key) {
+            out.push((l.key.clone(), l.name.clone()));
+        }
+    }
+    out
 }
 
 /// Why there is no summary and what can be done.
@@ -58,35 +94,101 @@ fn problem(e: &Error) -> String {
     }
 }
 
+fn title(p: Part) -> &'static str {
+    match p {
+        Part::Decisions => tr("Рішення"),
+        Part::Tasks => tr("Завдання"),
+        Part::Questions => tr("Відкриті питання"),
+    }
+}
+
+/// Who and when, under a point's words.
+fn note(x: &Point, talk: &Talk) -> String {
+    // the name of now, not of the day the summary was made
+    let who = talk.lines.iter().find(|l| l.key == x.who).map_or("", |l| &l.name);
+    let who = if x.text.starts_with(who) { "" } else { who };
+    let mut note: Vec<&str> = [who, x.due.as_str()].into_iter().filter(|t| !t.is_empty()).collect();
+    if x.doubt {
+        note.push(tr("перевірте за розмовою"));
+    }
+    note.join(" · ")
+}
+
 fn lines(s: &Summary, talk: &Talk) -> Vec<SummaryLine> {
     let mut out = vec![];
+    let point = |part, at, x: &Point| {
+        let line = x.at.first().and_then(|a| talk.lines.iter().position(|l| l.start == *a));
+        let time = line.map_or(String::new(), |i| records::clock(talk.lines[i].start));
+        SummaryLine::Point(SummaryPoint { part, at, text: x.text.clone(), note: note(x, talk), who: x.who.clone(), due: x.due.clone(), time, line })
+    };
     if !s.about.is_empty() {
         out.push(SummaryLine::Heading(tr("Головне").into()));
-        out.push(SummaryLine::Text(s.about.clone()));
+        out.push(point(SummaryPart::About, 0, &Point { text: s.about.clone(), ..Default::default() }));
     }
     for p in Part::ALL {
-        if s.part(p).is_empty() {
-            continue;
+        if !s.part(p).is_empty() {
+            out.push(SummaryLine::Heading(title(p).into()));
         }
-        let title = match p {
-            Part::Decisions => tr("Рішення"),
-            Part::Tasks => tr("Завдання"),
-            Part::Questions => tr("Відкриті питання"),
+        let part = match p {
+            Part::Decisions => SummaryPart::Decisions,
+            Part::Tasks => SummaryPart::Tasks,
+            Part::Questions => SummaryPart::Questions,
         };
-        out.push(SummaryLine::Heading(title.into()));
-        for x in s.part(p) {
-            let line = x.at.first().and_then(|a| talk.lines.iter().position(|l| l.start == *a));
-            // the name of now, not of the day the summary was made
-            let who = talk.lines.iter().find(|l| l.key == x.who).map_or("", |l| &l.name);
-            let who = if x.text.starts_with(who) { "" } else { who };
-            let mut note: Vec<&str> = [who, x.due.as_str()].into_iter().filter(|t| !t.is_empty()).collect();
-            if x.doubt {
-                note.push(tr("перевірте за розмовою"));
-            }
-            out.push(SummaryLine::Point { text: x.text.clone(), note: note.join(" · "), time: line.map_or(String::new(), |i| records::clock(talk.lines[i].start)), line });
-        }
+        out.extend(s.part(p).iter().enumerate().map(|(at, x)| point(part, at, x)));
     }
     out
+}
+
+fn changes(old: &Summary, new: &Summary, talk: &Talk) -> Vec<SummaryChange> {
+    let mut last: Option<Option<Part>> = None;
+    let side = |p: &Option<Point>| p.as_ref().map(|p| (p.text.clone(), note(p, talk)));
+    let one = |c: &compare::Change| {
+        let first = last != Some(c.part);
+        last = Some(c.part);
+        SummaryChange {
+            heading: first.then(|| c.part.map_or(tr("Головне"), title).into()),
+            same: c.same(),
+            old: side(&c.old),
+            new: side(&c.new),
+            keeps_old: c.keeps_old(),
+        }
+    };
+    compare::changes(old, new).iter().map(one).collect()
+}
+
+/// The summary to paste elsewhere.
+pub fn text(r: &Record) -> Option<String> {
+    let (s, talk) = summaries::of(r).ok()??;
+    let mut out = String::new();
+    for l in lines(&s, &talk) {
+        match l {
+            SummaryLine::Heading(t) => out += &format!("{}{t}\n", if out.is_empty() { "" } else { "\n" }),
+            SummaryLine::Point(p) if p.part == SummaryPart::About => out += &format!("{}\n", p.text),
+            SummaryLine::Point(p) if p.note.is_empty() => out += &format!("- {}\n", p.text),
+            SummaryLine::Point(p) => out += &format!("- {} ({})\n", p.text, p.note),
+        }
+    }
+    Some(out)
+}
+
+/// What the window asked to change in the kept summary; false: it is not what the user saw any more.
+pub fn change(r: &Record, action: SummaryAction) -> Result<bool, String> {
+    let choose = |c: Choice| summaries::choose(r, &c).map(|()| true);
+    match action {
+        SummaryAction::Edit { part, at, was, text, who, due } => {
+            let part = match part {
+                SummaryPart::About => None,
+                SummaryPart::Decisions => Some(Part::Decisions),
+                SummaryPart::Tasks => Some(Part::Tasks),
+                SummaryPart::Questions => Some(Part::Questions),
+            };
+            summaries::edit(r, &Edit { part, at, was, point: Point { text, who, due, ..Default::default() } })
+        }
+        SummaryAction::KeepOld => choose(Choice::Old),
+        SummaryAction::TakeNew => choose(Choice::New),
+        SummaryAction::TakePicked(old) => choose(Choice::Some(old)),
+        SummaryAction::Make(_) | SummaryAction::Stop | SummaryAction::Copy => Ok(true),
+    }
 }
 
 #[cfg(test)]
@@ -117,18 +219,42 @@ mod tests {
         Summary { of: Talk::of(&r).mark(), ..some() }.save(&r).unwrap();
         records::rename(&mut r, "speaker:2", "Олена").unwrap();
         let v = view(&r, None, false);
-        assert_eq!(v.state, SummaryState::Ready { outdated: false }, "a new name is no new text; without the model it still shows");
-        let point = SummaryLine::Point { text: "Подзвонити".into(), note: "Олена · завтра · перевірте за розмовою".into(), time: "00:00:20".into(), line: Some(1) };
-        assert_eq!(v.lines, [SummaryLine::Heading("Головне".into()), SummaryLine::Text("Про все".into()), SummaryLine::Heading("Завдання".into()), point]);
+        assert_eq!(v.state, SummaryState::Ready { outdated: false, same: false }, "a new name is no new text; without the model it still shows");
+        let empty = SummaryPoint { part: SummaryPart::About, at: 0, text: "Про все".into(), note: String::new(), who: String::new(), due: String::new(), time: String::new(), line: None };
+        let point = SummaryPoint { part: SummaryPart::Tasks, text: "Подзвонити".into(), note: "Олена · завтра · перевірте за розмовою".into(), who: "speaker:2".into(), due: "завтра".into(), time: "00:00:20".into(), line: Some(1), ..empty.clone() };
+        assert_eq!(v.lines, [SummaryLine::Heading("Головне".into()), SummaryLine::Point(empty), SummaryLine::Heading("Завдання".into()), SummaryLine::Point(point)]);
+        assert!(v.kept && v.speakers[1] == ("speaker:2".into(), "Олена".into()));
+        assert_eq!(text(&r).unwrap(), "Головне\nПро все\n\nЗавдання\n- Подзвонити (Олена · завтра · перевірте за розмовою)\n");
         let named = Summary { tasks: vec![Point { text: "Олена подзвонить".into(), ..some().tasks[0].clone() }], ..some() };
-        assert!(matches!(&lines(&named, &Talk::of(&r))[3], SummaryLine::Point { note, .. } if note == "завтра · перевірте за розмовою"), "a name is said once");
+        assert!(matches!(&lines(&named, &Talk::of(&r))[3], SummaryLine::Point(SummaryPoint { note, .. }) if note == "завтра · перевірте за розмовою"), "a name is said once");
         let other = [records::Line { start: 5.0, end: None, who: records::Who::Me, text: "інше".into() }];
         std::fs::write(r.dir.join("record.md"), records::to_markdown("T", &other)).unwrap();
         let v = view(&r, None, true);
-        assert_eq!(v.state, SummaryState::Ready { outdated: true });
-        assert!(matches!(&v.lines[3], SummaryLine::Point { line: None, time, .. } if time.is_empty()), "its place is gone");
+        assert_eq!(v.state, SummaryState::Ready { outdated: true, same: false });
+        assert!(matches!(&v.lines[3], SummaryLine::Point(SummaryPoint { line: None, time, .. }) if time.is_empty()), "its place is gone");
         std::fs::write(r.dir.join(summary::FILE), "{").unwrap();
         assert!(matches!(view(&r, None, true).state, SummaryState::Failed(_)));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn made_again_it_waits_for_the_choice_and_corrections_stay() {
+        let (d, r) = record("again", State::Done);
+        some().save(&r).unwrap();
+        let odd = r#"Подзвонити О’Ніл "Ко" C:\Нова\тека <b a="1">"#;
+        let edit = |was: &str| SummaryAction::Edit { part: SummaryPart::Tasks, at: Some(0), was: was.into(), text: odd.into(), who: "speaker:1".into(), due: String::new() };
+        assert_eq!((change(&r, edit("інше")), change(&r, edit("Подзвонити"))), (Ok(false), Ok(true)));
+        let new = Summary { about: "Про все".into(), tasks: vec![Point { text: "Подзвонити завтра".into(), at: vec![20.0], ..Default::default() }], ..Default::default() };
+        compare::keep(&r, &Talk::of(&r), &new).unwrap();
+        let v = view(&r, None, true);
+        assert_eq!((v.state, v.changes.len()), (SummaryState::Choose, 2));
+        assert_eq!(v.changes[1].heading.as_deref(), Some("Завдання"));
+        assert!(v.changes[0].same && v.changes[1].keeps_old && v.changes[1].old.as_ref().is_some_and(|o| o.0 == odd));
+        let w = view(&r, Some(Stage::Starting), true);
+        assert!(w.kept && w.lines.len() == 4 && matches!(w.state, SummaryState::Working { .. }), "the one before stays while another is made");
+        change(&r, SummaryAction::TakePicked(v.changes.iter().map(|c| c.keeps_old).collect())).unwrap();
+        let v = view(&r, Some(Stage::Same), true);
+        assert!(matches!(v.state, SummaryState::Ready { same: true, .. }) && matches!(&v.lines[3], SummaryLine::Point(p) if p.text == odd && p.who == "speaker:1"));
         std::fs::remove_dir_all(d).unwrap();
     }
 

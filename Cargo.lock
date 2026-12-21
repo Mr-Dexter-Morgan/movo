@@ -4713,6 +4713,7 @@ version = "0.1.0"
 dependencies = [
  "records",
  "serde_json",
+ "texts",
  "ureq 3.6.0",
  "windows",
 ]

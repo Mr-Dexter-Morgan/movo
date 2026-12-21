@@ -107,6 +107,11 @@ impl Model {
     pub fn does(&self, t: Task) -> bool {
         self.tasks.contains(&t)
     }
+
+    /// The program for a language model the user gives: a file of their own, not among `files`.
+    pub fn takes_file(&self) -> bool {
+        self.engine == Engine::Llama && self.files.iter().all(|f| f.name != llama::MODEL)
+    }
 }
 
 /// The id of the model that ships with the program and takes over whenever another one cannot be used.
@@ -258,10 +263,12 @@ fn model(v: &Value) -> Result<Model, String> {
     let (mut video_mb, mut context) = (0, 0);
     if engine == Engine::Llama {
         (video_mb, context) = (number(v, "video_mb")?, number(v, "context")? as usize);
-        for need in [llama::MODEL, llama::ARCHIVE] {
-            if !files.iter().any(|f| f.name == need) {
-                return Err(format!("{id}: a language model needs {need}"));
-            }
+        if !files.iter().any(|f| f.name == llama::ARCHIVE) {
+            return Err(format!("{id}: a language model needs {}", llama::ARCHIVE));
+        }
+        // 0: it depends on the user's file
+        if (video_mb == 0) == files.iter().any(|f| f.name == llama::MODEL) {
+            return Err(format!("{id}: video_mb is what its {} takes", llama::MODEL));
         }
     }
     Ok(Model {
@@ -291,6 +298,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_file_of_the_users_needs_only_the_program() {
+        let (own, q) = (find("gguf").unwrap(), find("qwen3.5-4b").unwrap());
+        assert!(own.takes_file() && !q.takes_file() && !find(BUILT_IN).unwrap().takes_file());
+        assert_eq!(own.files[0], q.files[0], "the same program");
+    }
+
+    #[test]
     fn the_catalog_reads_and_holds_its_models() {
         let all = all();
         let tiny = find(BUILT_IN).unwrap();
@@ -308,7 +322,7 @@ mod tests {
         let q = find("qwen3.5-4b").unwrap();
         assert!(q.does(Task::Summaries) && !q.does(Task::Records) && q.languages.is_empty() && q.engine == Engine::Llama);
         assert!((q.video_mb, q.context) == (3600, 32768) && q.files.iter().all(|f| q.version.split('-').any(|v| f.url.contains(v))), "every file is pinned to the version");
-        assert_eq!(all.len(), 3);
+        assert_eq!(all.len(), 4);
     }
 
     fn one(extra: &str) -> String {

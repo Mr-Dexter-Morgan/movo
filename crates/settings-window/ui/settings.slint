@@ -10,8 +10,9 @@ import { RecordPlayer, RecordLine, TrackPart, Voices } from "record-player.slint
 import { RecordCompare, CompareRow } from "record-compare.slint";
 import { Swaps, SwapRow, SwapsPage, WordSwap } from "swaps.slint";
 import { RecordSettings } from "record-settings.slint";
-import { Summary, SummaryRow, SummaryTabs, SummaryPane } from "summary.slint";
-export { RecordLine, TrackPart, CompareRow, People, Agents, AgentRule, AgentRecord, Swaps, SwapRow, Summary, SummaryRow }
+import { Summary, SummaryRow, SummaryChangeRow, SummaryTabs, SummaryPane } from "summary.slint";
+import { SummaryRules } from "summary-rules.slint";
+export { RecordLine, TrackPart, CompareRow, People, Agents, AgentRule, AgentRecord, Swaps, SwapRow, Summary, SummaryRow, SummaryChangeRow, SummaryRules }
 export { WhatsNewWindow, WhatsNewVersion } from "whatsnew.slint";
 
 // a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed, 4 stopped, 5 waiting for its
@@ -62,6 +63,10 @@ export struct ModelRow {
     problem: string,
     in-use: bool,
     records: bool,
+    // it writes summaries; the user's own file, "": not chosen
+    summaries: bool,
+    own: bool,
+    file: string,
 }
 
 // a record in the list on the left: its title and state, when and how long; a click shows it on the right
@@ -134,6 +139,7 @@ component ModelItem inherits Rectangle {
     in property <bool> selected;
     // it writes records' text now
     in property <bool> for-records;
+    in property <bool> for-summaries;
     callback clicked();
     min-height: 52px;
     border-radius: 6px;
@@ -162,7 +168,7 @@ component ModelItem inherits Rectangle {
                 : root.item.state == 3 ? @tr("Завантажена")
                 : root.item.state == 4 ? @tr("Пошкоджена")
                 : root.item.percent > 0 ? @tr("Завантажено {}%", "\{Math.round(root.item.percent)}")
-                : @tr("Не завантажена")) + (root.for-records ? " · " + @tr("для записів") : "");
+                : @tr("Не завантажена")) + (root.for-records ? " · " + @tr("для записів") : "") + (root.for-summaries ? " · " + @tr("для підсумків") : "");
             font-size: 12px;
             color: root.item.state == 4 ? #d1495b : Palette.foreground.with-alpha(0.65);
             overflow: elide;
@@ -982,6 +988,16 @@ export component SettingsWindow inherits Window {
     out property <bool> summing: Summary.open && Summary.state > 0 && !root.comparing;
     // the line a point of the summary led to (-1 none)
     in-out property <int> record-mark: -1;
+    // «Моделі», at the first one that writes summaries
+    public function summary-models() {
+        root.model-open = root.summary-model-first;
+        root.page = 7;
+    }
+    in property <string> summary-model-first;
+    // the chosen one, and choosing it; a file of the user's own
+    in property <string> summary-model;
+    callback summary-model-chosen(string);
+    callback summary-file-asked();
     public function summary-go(line: int) {
         Summary.open = false;
         root.playback-away = true;
@@ -1824,7 +1840,7 @@ export component SettingsWindow inherits Window {
                                                 tabs := SummaryTabs {
                                                     x: 4px;
                                                     y: 1px;
-                                                    width: self.preferred-width;
+                                                    width: parent.width - 8px;
                                                     height: self.preferred-height;
                                                     opacity: parent.tabbed ? 1 : 0;
                                                     visible: self.opacity > 0.01;
@@ -2022,7 +2038,7 @@ export component SettingsWindow inherits Window {
                                                         go(line) => { root.summary-go(line); }
                                                         models => {
                                                             root.record-finish-rename(true);
-                                                            root.page = 7;
+                                                            root.summary-models();
                                                         }
                                                     }
                                                 }
@@ -2715,6 +2731,7 @@ export component SettingsWindow inherits Window {
                                                 item: m;
                                                 selected: root.model-open == m.id;
                                                 for-records: root.records-model == m.id;
+                                                for-summaries: root.summary-model == m.id && m.state == 3;
                                                 clicked => { root.model-open = m.id; }
                                             }
                                         }
@@ -2778,6 +2795,10 @@ export component SettingsWindow inherits Window {
                                                             }
                                                         }
                                                     }
+                                                    if m.file != "": Fact {
+                                                        title: @tr("Файл");
+                                                        value: m.file;
+                                                    }
                                                     if m.credits.length > 0: VerticalLayout {
                                                         spacing: 2px;
                                                         for c in m.credits: Text {
@@ -2815,7 +2836,7 @@ export component SettingsWindow inherits Window {
                                                         text: m.problem != "" ? m.problem
                                                             : m.state == 0 ? @tr("Вбудована в програму, видалити її не можна.")
                                                             : m.state == 4 ? @tr("Файли моделі пошкоджено або видалено. Завантажте її ще раз.")
-                                                            : @tr("Зараз ця модель обробляє запис, тому видалити її не можна.");
+                                                            : @tr("Зараз ця модель працює із записом, тому видалити її не можна.");
                                                         font-size: 12px;
                                                         wrap: word-wrap;
                                                         color: m.problem != "" || m.state == 4 ? #d1495b : Palette.foreground.with-alpha(0.75);
@@ -2827,10 +2848,16 @@ export component SettingsWindow inherits Window {
                                                         wrap: word-wrap;
                                                         color: Palette.foreground.with-alpha(0.75);
                                                     }
+                                                    if m.summaries && root.summary-model == m.id && m.state == 3: Text {
+                                                        text: @tr("Цією моделлю робляться підсумки записів.");
+                                                        font-size: 12px;
+                                                        wrap: word-wrap;
+                                                        color: Palette.foreground.with-alpha(0.75);
+                                                    }
                                                     HorizontalLayout {
                                                         spacing: 8px;
                                                         alignment: start;
-                                                        if m.state == 1: Btn {
+                                                        if m.state == 1 && (!m.own || m.file != ""): Btn {
                                                             primary: true;
                                                             text: m.percent > 0 ? @tr("Продовжити завантаження") : @tr("Завантажити");
                                                             clicked => { root.model-download(m.id); }
@@ -2843,6 +2870,17 @@ export component SettingsWindow inherits Window {
                                                         if m.state == 2: Btn {
                                                             text: @tr("Скасувати");
                                                             clicked => { root.model-cancel(m.id); }
+                                                        }
+                                                        if m.own: Btn {
+                                                            primary: m.file == "";
+                                                            text: m.file == "" ? @tr("Вибрати файл…") : @tr("Інший файл…");
+                                                            enabled: m.state != 2;
+                                                            clicked => { root.summary-file-asked(); }
+                                                        }
+                                                        if m.summaries && m.state == 3 && root.summary-model != m.id && (!m.own || m.file != ""): Btn {
+                                                            primary: true;
+                                                            text: @tr("Використовувати для підсумків");
+                                                            clicked => { root.summary-model-chosen(m.id); }
                                                         }
                                                         if m.records && (m.state == 0 || m.state == 3) && root.records-model != m.id: Btn {
                                                             primary: true;
@@ -2984,6 +3022,10 @@ export component SettingsWindow inherits Window {
             lang <=> root.records-lang;
             edited => { root.edited(); }
             close => { root.records-settings = false; }
+            models => {
+                root.records-settings = false;
+                root.summary-models();
+            }
         }
         if root.drop == "categories": CategoryFilter {
             x: 0;

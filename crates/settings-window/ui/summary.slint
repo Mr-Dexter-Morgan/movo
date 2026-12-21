@@ -1,51 +1,138 @@
 // The summary of a record: the tab beside its text. The values and the answers go through the global `Summary`, filled by
 // crates/settings-window/src/summary.rs.
 
-import { Palette, ScrollView } from "std-widgets.slint";
-import { Btn } from "controls.slint";
+import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
+import { Btn, Choice, IconBtn, Icons, MenuEntry, Toggle } from "controls.slint";
+import { ChooseBar, PickBtns } from "record-compare.slint";
 
 export struct SummaryRow {
-    // 0 a heading, 1 a text, 2 a point
+    // 0 a heading, 1 what it was about, 2 a point
     kind: int,
+    // 0 what it was about, 1 decisions, 2 tasks, 3 questions; and the place there
+    part: int,
+    at: int,
     text: string,
     // who and when
     note: string,
+    // the place in `Summary.speakers`
+    who: int,
+    due: string,
     time: string,
     // its place in the record's lines, -1 none
     line: int,
 }
 
+// a point of the old and the new summary; "": there is none in that one
+export struct SummaryChangeRow {
+    heading: string,
+    n: int,
+    same: bool,
+    old: string,
+    old-note: string,
+    new: string,
+    new-note: string,
+    keeps-old: bool,
+}
+
 export global Summary {
-    // 0 no finished text yet, 1 none, 2 no model, 3 being made, 4 failed, 5 there
+    // 0 no finished text yet, 1 none, 2 no model, 3 being made, 4 failed, 5 there, 6 two to choose from
     in property <int> state;
     in property <[SummaryRow]> rows;
+    // the rows are the record's summary: they can be corrected
+    in property <bool> kept;
     // what goes on, or why it failed
     in property <string> status;
     // -1: not known
     in property <float> percent: -1;
     // the record's text changed after it was made
     in property <bool> outdated;
+    // made again, and nothing changed
+    in property <bool> repeated;
     // the summary shows, not the text; the same for every record until the user picks the other
     in-out property <bool> open;
+    // who a task may be given to, nobody first
+    in property <[string]> speakers;
+    // the point being corrected; at -1: a new one
+    in-out property <bool> editing;
+    in-out property <int> edit-part;
+    in-out property <int> edit-at;
+    in property <[SummaryChangeRow]> changes;
+    in-out property <bool> only-changes: true;
+    in property <string> picked;
+    in property <bool> mixed;
+    in property <bool> all-old;
     callback make();
+    // true: detailed
+    callback make-as(bool);
     callback stop();
+    callback copy();
+    // part, place, its words before; its words now, who, when
+    callback keep(int, int, string, string, int, string);
+    callback pick(int, bool);
+    callback only-changes-toggled();
+    callback choose(bool);
+    callback choose-picked();
+    public function edit(part: int, at: int) {
+        self.edit-part = part;
+        self.edit-at = at;
+        self.editing = true;
+    }
 }
 
 export component SummaryTabs inherits HorizontalLayout {
-    alignment: start;
-    Btn {
-        small: true;
-        joined: 1;
-        text: @tr("Текст");
-        primary: !Summary.open;
-        clicked => { Summary.open = false; }
+    HorizontalLayout {
+        alignment: start;
+        horizontal-stretch: 1;
+        Btn {
+            small: true;
+            joined: 1;
+            text: @tr("Текст");
+            primary: !Summary.open;
+            clicked => { Summary.open = false; }
+        }
+        Btn {
+            small: true;
+            joined: 2;
+            text: Summary.state != 3 ? @tr("Підсумок") : Summary.percent >= 0 ? @tr("Підсумок · {} %", Math.round(Summary.percent)) : @tr("Підсумок…");
+            primary: Summary.open;
+            clicked => { Summary.open = true; }
+        }
     }
-    Btn {
-        small: true;
-        joined: 2;
-        text: Summary.state != 3 ? @tr("Підсумок") : Summary.percent >= 0 ? @tr("Підсумок · {} %", Math.round(Summary.percent)) : @tr("Підсумок…");
-        primary: Summary.open;
-        clicked => { Summary.open = true; }
+    // what can be done with the summary there is
+    Rectangle {
+        property <bool> there: Summary.open && Summary.kept && Summary.state != 6;
+        width: tools.preferred-width;
+        opacity: self.there ? 1 : 0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 180ms; easing: ease-out; }
+        tools := HorizontalLayout {
+            spacing: 6px;
+            IconBtn {
+                icon: "M 12 5 v 14 M 5 12 h 14";
+                tip: @tr("Додати пункт");
+                entries: [
+                    { id: "1", text: @tr("Рішення"), icon: "", enabled: true },
+                    { id: "2", text: @tr("Завдання"), icon: "", enabled: true },
+                    { id: "3", text: @tr("Відкрите питання"), icon: "", enabled: true },
+                ];
+                act(id) => { Summary.edit(id.to-float(), -1); }
+            }
+            IconBtn {
+                icon: Icons.copy;
+                tip: @tr("Копіювати підсумок");
+                clicked => { Summary.copy(); }
+            }
+            IconBtn {
+                icon: Icons.again;
+                tip: @tr("Зробити ще раз");
+                enabled: Summary.state != 3;
+                entries: [
+                    { id: "quick", text: @tr("Швидко"), icon: "", enabled: true },
+                    { id: "detailed", text: @tr("Докладно, довше"), icon: "", enabled: true },
+                ];
+                act(id) => { Summary.make-as(id == "detailed"); }
+            }
+        }
     }
 }
 
@@ -71,11 +158,122 @@ component Progress inherits Rectangle {
     }
 }
 
+component Dim inherits Text {
+    wrap: word-wrap;
+    font-size: 12px;
+    color: Palette.foreground.with-alpha(0.65);
+}
+
+// a point's words, and for a task who and when. Enter keeps, Esc leaves it as it was
+component PointEditor inherits Rectangle {
+    in property <SummaryRow> item;
+    in property <length> gutter;
+    property <bool> here;
+    init => {
+        words.text = root.item.text;
+        due.text = root.item.due;
+        who.current-index = root.item.who;
+        words.focus();
+        root.here = true;
+    }
+    opacity: root.here ? 1 : 0;
+    animate opacity { duration: 160ms; easing: ease-out; }
+    function keep(text: string) {
+        Summary.editing = false;
+        Summary.keep(root.item.part, root.item.at, root.item.text, text, who.current-index, due.text);
+    }
+    VerticalLayout {
+        padding-left: 14px + root.gutter;
+        padding-right: 14px + root.gutter;
+        padding-top: 6px;
+        padding-bottom: 8px;
+        spacing: 8px;
+        Rectangle {
+            border-radius: 5px;
+            border-width: 1px;
+            border-color: words.has-focus ? Palette.accent-background : Palette.border;
+            background: Palette.control-background;
+            VerticalLayout {
+                padding: 8px;
+                words := TextInput {
+                    wrap: word-wrap;
+                    single-line: false;
+                    color: Palette.foreground;
+                    selection-background-color: Palette.selection-background;
+                    selection-foreground-color: Palette.selection-foreground;
+                    accessible-role: text-input;
+                    accessible-label: @tr("Текст пункту");
+                    key-pressed(e) => {
+                        if e.text == Key.Return {
+                            if self.text != "" {
+                                root.keep(self.text);
+                            }
+                            return accept;
+                        }
+                        if e.text == Key.Escape {
+                            Summary.editing = false;
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            visible: root.item.part == 2;
+            height: root.item.part == 2 ? self.preferred-height : 0;
+            spacing: 8px;
+            who := Choice {
+                horizontal-stretch: 1;
+                model: Summary.speakers;
+            }
+            due := LineEdit {
+                horizontal-stretch: 1;
+                placeholder-text: @tr("Коли");
+                accepted => {
+                    if words.text != "" {
+                        root.keep(words.text);
+                    }
+                }
+                key-pressed(e) => {
+                    if e.text == Key.Escape {
+                        Summary.editing = false;
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Btn {
+                small: true;
+                primary: true;
+                enabled: words.text != "";
+                text: @tr("Зберегти");
+                clicked => { root.keep(words.text); }
+            }
+            Btn {
+                small: true;
+                text: @tr("Скасувати");
+                clicked => { Summary.editing = false; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if root.item.kind == 2 && root.item.at >= 0: Btn {
+                small: true;
+                text: @tr("Видалити пункт");
+                clicked => { root.keep(""); }
+            }
+        }
+    }
+}
+
 component SummaryItem inherits Rectangle {
     in property <SummaryRow> item;
     in property <length> gutter;
     callback go();
     property <bool> links: root.item.kind == 2 && root.item.line >= 0;
+    property <bool> editable: Summary.kept && root.item.kind != 0;
     property <bool> here;
     init => { root.here = true; }
     opacity: root.here ? 1 : 0;
@@ -90,35 +288,51 @@ component SummaryItem inherits Rectangle {
         }
     }
     touch := TouchArea {
-        enabled: root.links;
         mouse-cursor: root.links ? pointer : default;
-        clicked => { root.go(); }
+        clicked => {
+            if root.links {
+                root.go();
+            }
+        }
     }
     HorizontalLayout {
         padding-left: 14px + root.gutter;
-        padding-right: 14px + root.gutter;
+        padding-right: 8px + root.gutter;
         padding-top: root.item.kind == 0 ? 12px : root.item.kind == 1 ? 2px : 6px;
         padding-bottom: root.item.kind == 0 ? 2px : 6px;
-        spacing: 12px;
+        spacing: 8px;
         VerticalLayout {
             horizontal-stretch: 1;
+            alignment: start;
             spacing: 2px;
             Text {
                 text: root.item.text;
                 wrap: word-wrap;
                 font-weight: root.item.kind == 0 ? 600 : 400;
             }
-            if root.item.note != "": Text {
-                text: root.item.note;
-                wrap: word-wrap;
-                font-size: 12px;
-                color: Palette.foreground.with-alpha(0.65);
-            }
+            if root.item.note != "": Dim { text: root.item.note; }
         }
         if root.item.time != "": Text {
             text: root.item.time;
             font-size: 12px;
             color: Palette.foreground.with-alpha(0.65);
+        }
+        if root.editable: VerticalLayout {
+            alignment: start;
+            Rectangle {
+                width: 26px;
+                // no taller than a line, so the points keep their distance
+                height: 18px;
+                pencil := IconBtn {
+                    y: -4px;
+                    flat: true;
+                    icon: Icons.pencil;
+                    tip: @tr("Виправити");
+                    opacity: touch.has-hover || self.has-hover || self.focused ? 1 : 0;
+                    animate opacity { duration: 120ms; }
+                    clicked => { Summary.edit(root.item.part, root.item.at); }
+                }
+            }
         }
     }
 }
@@ -151,18 +365,147 @@ component SummaryNote inherits VerticalLayout {
     padding-left: 14px + root.gutter;
     padding-right: 14px + root.gutter;
     padding-top: 14px;
+    Dim { text: @tr("Підсумок міг щось пропустити чи переплутати. Натисніть пункт, щоб побачити його місце в розмові."); }
+}
+
+// one of the two, dimmed unless it is picked
+component Side inherits VerticalLayout {
+    in property <string> title;
+    in property <string> text;
+    in property <string> note;
+    in property <bool> on;
+    spacing: 1px;
     Text {
-        text: @tr("Підсумок міг щось пропустити чи переплутати. Натисніть пункт, щоб побачити його місце в розмові.");
-        wrap: word-wrap;
+        text: root.title;
         font-size: 12px;
-        color: Palette.foreground.with-alpha(0.65);
+        font-weight: root.on ? 600 : 400;
+        color: Palette.foreground.with-alpha(root.on ? 0.9 : 0.55);
+    }
+    Text {
+        text: root.text != "" ? root.text : @tr("Немає");
+        wrap: word-wrap;
+        font-italic: root.text == "";
+        color: Palette.foreground.with-alpha(root.on ? 1 : 0.55);
+        animate color { duration: 150ms; }
+    }
+    if root.note != "": Dim { text: root.note; }
+}
+
+component ChangeItem inherits VerticalLayout {
+    in property <SummaryChangeRow> item;
+    if root.item.heading != "": HorizontalLayout {
+        padding-left: 14px;
+        padding-top: 10px;
+        padding-bottom: 4px;
+        Text {
+            text: root.item.heading;
+            font-weight: 600;
+        }
+    }
+    Rectangle {
+        background: root.item.same ? transparent : Palette.foreground.with-alpha(0.04);
+        if !root.item.same: Rectangle {
+            x: 0px;
+            width: 3px;
+            background: Palette.foreground.with-alpha(0.45);
+        }
+        HorizontalLayout {
+            padding: 14px;
+            padding-top: 7px;
+            padding-bottom: 7px;
+            spacing: 12px;
+            if root.item.same: VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: root.item.new;
+                    wrap: word-wrap;
+                }
+                if root.item.new-note != "": Dim { text: root.item.new-note; }
+            }
+            if !root.item.same: VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 7px;
+                Side {
+                    title: @tr("Старе");
+                    text: root.item.old;
+                    note: root.item.old-note;
+                    on: root.item.keeps-old;
+                }
+                Side {
+                    title: @tr("Нове");
+                    text: root.item.new;
+                    note: root.item.new-note;
+                    on: !root.item.keeps-old;
+                }
+            }
+            if !root.item.same: VerticalLayout {
+                alignment: start;
+                PickBtns {
+                    picked: root.item.keeps-old ? 1 : 0;
+                    pick(old) => { Summary.pick(root.item.n, old); }
+                }
+            }
+        }
+    }
+}
+
+component SummaryChoose inherits VerticalLayout {
+    HorizontalLayout {
+        padding: 14px;
+        padding-top: 10px;
+        padding-bottom: 8px;
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 3px;
+            Text {
+                text: @tr("Порівняйте підсумки");
+                font-size: 15px;
+                font-weight: 600;
+            }
+            Dim { text: @tr("Ваші виправлення лишаються, доки ви не виберете нове."); }
+        }
+        Text {
+            text: @tr("Лише зміни");
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Toggle {
+                checked <=> Summary.only-changes;
+                toggled => { Summary.only-changes-toggled(); }
+            }
+        }
+    }
+    Rectangle {
+        height: 1px;
+        background: Palette.border;
+    }
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            alignment: start;
+            padding-bottom: 8px;
+            for c in Summary.changes: ChangeItem { item: c; }
+        }
+    }
+    ChooseBar {
+        vertical-stretch: 0;
+        picked: Summary.picked;
+        mixed: Summary.mixed;
+        all-old: Summary.all-old;
+        keep-old: @tr("Залишити старий");
+        choose(new) => { Summary.choose(new); }
+        choose-picked => { Summary.choose-picked(); }
     }
 }
 
 export component SummaryPane inherits VerticalLayout {
     callback go(int);
     callback models();
-    property <bool> told: Summary.state == 3 || Summary.state == 4 || Summary.outdated;
+    property <bool> told: Summary.state == 3 || Summary.state == 4 || Summary.outdated || Summary.repeated;
     // what goes on or went wrong, over the points
     Rectangle {
         height: root.told ? told.preferred-height : 0;
@@ -181,7 +524,7 @@ export component SummaryPane inherits VerticalLayout {
                     horizontal-stretch: 1;
                     wrap: word-wrap;
                     vertical-alignment: center;
-                    text: Summary.outdated ? @tr("Текст розмови змінився після цього підсумку.") : Summary.status;
+                    text: Summary.repeated ? @tr("Новий підсумок такий самий.") : Summary.outdated ? @tr("Текст розмови змінився після цього підсумку.") : Summary.status;
                     accessible-role: text;
                     accessible-label: self.text;
                 }
@@ -189,9 +532,9 @@ export component SummaryPane inherits VerticalLayout {
                     alignment: center;
                     Btn {
                         small: true;
-                        text: Summary.outdated ? @tr("Оновити") : Summary.state == 4 ? @tr("Спробувати ще раз") : @tr("Скасувати");
+                        text: Summary.repeated ? @tr("Гаразд") : Summary.outdated ? @tr("Оновити") : Summary.state == 4 ? @tr("Спробувати ще раз") : @tr("Скасувати");
                         clicked => {
-                            if Summary.state == 3 {
+                            if Summary.state == 3 || Summary.repeated {
                                 Summary.stop();
                             } else {
                                 Summary.make();
@@ -215,20 +558,31 @@ export component SummaryPane inherits VerticalLayout {
         button: @tr("Вибрати модель");
         clicked => { root.models(); }
     }
-    if Summary.state >= 3: scroll := ScrollView {
+    if Summary.state == 6: SummaryChoose { vertical-stretch: 1; }
+    if Summary.state >= 3 && Summary.state != 6: scroll := ScrollView {
         vertical-stretch: 1;
+        property <length> gutter: max(0px, (self.width - 980px) / 2);
         VerticalLayout {
             alignment: start;
             padding-top: 4px;
             padding-bottom: 12px;
-            for r in Summary.rows: SummaryItem {
-                item: r;
-                gutter: max(0px, (scroll.width - 980px) / 2);
-                go => { root.go(r.line); }
+            if Summary.editing && Summary.edit-at < 0: PointEditor {
+                item: { kind: 2, part: Summary.edit-part, at: -1, line: -1 };
+                gutter: scroll.gutter;
             }
-            if Summary.state == 5: SummaryNote {
-                gutter: max(0px, (scroll.width - 980px) / 2);
+            for r in Summary.rows: VerticalLayout {
+                property <bool> edited: Summary.editing && r.kind != 0 && Summary.edit-part == r.part && Summary.edit-at == r.at;
+                if !self.edited: SummaryItem {
+                    item: r;
+                    gutter: scroll.gutter;
+                    go => { root.go(r.line); }
+                }
+                if self.edited: PointEditor {
+                    item: r;
+                    gutter: scroll.gutter;
+                }
             }
+            if Summary.state == 5: SummaryNote { gutter: scroll.gutter; }
         }
     }
 }

@@ -61,7 +61,7 @@ component ListenBtn inherits Rectangle {
 }
 
 // which text a changed line is taken from
-component PickBtns inherits HorizontalLayout {
+export component PickBtns inherits HorizontalLayout {
     in property <int> picked;
     callback pick(bool);
     alignment: start;
@@ -164,6 +164,66 @@ component CompareLine inherits Rectangle {
                 playing: root.playing;
                 time: root.line.time;
                 clicked => { root.listen(); }
+            }
+        }
+    }
+}
+
+// which of the two stays; the count above the buttons: the three leave no room beside them in a narrow window
+export component ChooseBar inherits VerticalLayout {
+    // of what changed, how many of which; whether both are picked, or only the old one
+    in property <string> picked;
+    in property <bool> mixed;
+    in property <bool> all-old;
+    in property <string> keep-old;
+    // true: the new one
+    callback choose(bool);
+    callback choose-picked();
+    Rectangle {
+        height: 1px;
+        background: Palette.border;
+    }
+    VerticalLayout {
+        vertical-stretch: 0;
+        padding: 10px;
+        padding-top: 7px;
+        spacing: 7px;
+        Text {
+            text: root.picked;
+            font-size: 12px;
+            wrap: word-wrap;
+            horizontal-alignment: right;
+            color: Palette.foreground.with-alpha(0.75);
+        }
+        HorizontalLayout {
+            height: save.height;
+            alignment: end;
+            Btn {
+                primary: root.all-old;
+                text: root.keep-old;
+                clicked => { root.choose(false); }
+            }
+            Rectangle { width: 8px; }
+            Btn {
+                primary: !root.mixed && !root.all-old;
+                text: @tr("Взяти новий");
+                clicked => { root.choose(true); }
+            }
+            Rectangle {
+                width: root.mixed ? save.min-width + 8px : 0px;
+                opacity: root.mixed ? 1 : 0;
+                visible: self.opacity > 0.01;
+                clip: true;
+                animate width, opacity { duration: 200ms; easing: ease-out; }
+                save := Btn {
+                    x: 8px;
+                    y: 0;
+                    width: self.min-width;
+                    primary: true;
+                    enabled: root.mixed;
+                    text: @tr("Зберегти вибране");
+                    clicked => { root.choose-picked(); }
+                }
             }
         }
     }
@@ -280,53 +340,12 @@ export component RecordCompare inherits VerticalLayout {
             }
         }
     }
-    Rectangle {
-        height: 1px;
-        background: Palette.border;
-    }
-    // the count above the buttons: the three leave no room beside them in a narrow window
-    VerticalLayout {
-        vertical-stretch: 0;
-        padding: 10px;
-        padding-top: 7px;
-        spacing: 7px;
-        Text {
-            text: root.picked;
-            font-size: 12px;
-            wrap: word-wrap;
-            horizontal-alignment: right;
-            color: Palette.foreground.with-alpha(0.75);
-        }
-        HorizontalLayout {
-            height: save.height;
-            alignment: end;
-            Btn {
-                primary: root.all-old;
-                text: @tr("Залишити старий текст");
-                clicked => { root.choose(false); }
-            }
-            Rectangle { width: 8px; }
-            Btn {
-                primary: !root.mixed && !root.all-old;
-                text: @tr("Взяти новий");
-                clicked => { root.choose(true); }
-            }
-            Rectangle {
-                width: root.mixed ? save.min-width + 8px : 0px;
-                opacity: root.mixed ? 1 : 0;
-                visible: self.opacity > 0.01;
-                clip: true;
-                animate width, opacity { duration: 200ms; easing: ease-out; }
-                save := Btn {
-                    x: 8px;
-                    y: 0;
-                    width: self.min-width;
-                    primary: true;
-                    enabled: root.mixed;
-                    text: @tr("Зберегти вибране");
-                    clicked => { root.choose-picked(); }
-                }
-            }
-        }
+    ChooseBar {
+        picked: root.picked;
+        mixed: root.mixed;
+        all-old: root.all-old;
+        keep-old: @tr("Залишити старий текст");
+        choose(new) => { root.choose(new); }
+        choose-picked => { root.choose-picked(); }
     }
 }

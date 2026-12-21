@@ -1,0 +1,63 @@
+// How summaries are made and which records get one by themselves: a tab of the recording settings. The values and the
+// answers go through the global `SummaryRules`, filled by crates/settings-window/src/summary_rules.rs.
+
+import { Btn, Toggle } from "controls.slint";
+import { Card, Row } from "parts.slint";
+import { AgentRule, RuleCard } from "agents.slint";
+
+export global SummaryRules {
+    in-out property <bool> detailed;
+    // a model that writes summaries is there
+    in property <bool> model: true;
+    // 0 no, 1 yes
+    in property <[AgentRule]> categories;
+    // 0 as their categories, 1 yes, 2 no
+    in property <[AgentRule]> people;
+    callback detail(bool);
+    callback category(int, int);
+    callback person(int, int);
+}
+
+export component SummarySettings inherits VerticalLayout {
+    callback models();
+    spacing: 10px;
+    alignment: start;
+    if !SummaryRules.model: Card {
+        Row {
+            title: @tr("Для підсумків потрібна модель");
+            note: @tr("Її завантажують один раз, вона працює на вашому комп’ютері");
+            Btn {
+                primary: true;
+                text: @tr("Вибрати модель");
+                clicked => { root.models(); }
+            }
+        }
+    }
+    Card {
+        Row {
+            title: @tr("Докладний підсумок");
+            note: @tr("Для довгих розмов: знаходить більше рішень і завдань, але працює в кілька разів довше");
+            Toggle {
+                checked <=> SummaryRules.detailed;
+                toggled => { SummaryRules.detail(self.checked); }
+            }
+        }
+    }
+    RuleCard {
+        title: @tr("Робити підсумок автоматично для категорій");
+        note: @tr("Після обробки нового запису або коли ви додасте йому категорію.");
+        none: @tr("Категорій немає. Додайте їх у розділі «Люди».");
+        rules: SummaryRules.categories;
+        marked: true;
+        choices: [@tr("Ні"), @tr("Так")];
+        chosen(id, level) => { SummaryRules.category(id, level); }
+    }
+    RuleCard {
+        title: @tr("Робити підсумок автоматично для людей");
+        note: @tr("Коли людину названо в записі. «Ні» сильніше за дозволи інших людей і категорій.");
+        none: @tr("Людей ще немає. Натисніть на мовця в записі й скажіть, хто це.");
+        rules: SummaryRules.people;
+        choices: [@tr("Як категорія"), @tr("Так"), @tr("Ні")];
+        chosen(id, level) => { SummaryRules.person(id, level); }
+    }
+}

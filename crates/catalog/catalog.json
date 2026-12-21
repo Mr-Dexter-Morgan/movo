@@ -103,6 +103,33 @@
           "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
         }
       ]
+    },
+    {
+      "id": "gguf",
+      "version": "b13579",
+      "name": "GGUF",
+      "engine": "llama",
+      "tasks": ["summaries"],
+      "languages": [],
+      "built_in": false,
+      "disk_bytes": 31129411,
+      "memory_mb": 4000,
+      "video_mb": 0,
+      "context": 32768,
+      "license": { "name": "MIT", "url": "https://github.com/ggml-org/llama.cpp/blob/master/LICENSE" },
+      "credits": [
+        { "role": "engine", "name": "llama.cpp", "url": "https://github.com/ggml-org/llama.cpp" }
+      ],
+      "modified": false,
+      "third_party_build": false,
+      "files": [
+        {
+          "name": "llama.zip",
+          "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13579/llama-b13579-bin-win-vulkan-x64.zip",
+          "size": 31129411,
+          "sha256": "70f13a8bc7fe9cc9372e919aa3dbbe65597384378066acbbb4ccd37a044ade74"
+        }
+      ]
     }
   ]
 }

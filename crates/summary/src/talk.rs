@@ -55,6 +55,10 @@ impl Talk {
         self.lines.iter().find(|l| l.name == name).map(|l| l.key.clone()).unwrap_or_default()
     }
 
+    pub(crate) fn name_of(&self, key: &str) -> Option<&str> {
+        self.lines.iter().find(|l| l.key == key).map(|l| l.name.as_str())
+    }
+
     /// The language to write in, as the model is told.
     pub(crate) fn language(&self) -> &'static str {
         let of = |f: fn(char) -> bool| self.lines.iter().filter(|l| l.text.to_lowercase().contains(f)).count();

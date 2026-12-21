@@ -82,7 +82,8 @@ component RuleRow inherits HorizontalLayout {
     }
 }
 
-component RuleCard inherits Card {
+export component RuleCard inherits Card {
+    in property <bool> enabled: true;
     in property <string> title;
     in property <string> note;
     in property <string> none;
@@ -90,7 +91,7 @@ component RuleCard inherits Card {
     in property <bool> marked;
     in property <[string]> choices;
     callback chosen(int, int);
-    opacity: Agents.on ? 1 : 0.45;
+    opacity: root.enabled ? 1 : 0.45;
     animate opacity { duration: 150ms; }
     VerticalLayout {
         padding: 14px;
@@ -102,7 +103,7 @@ component RuleCard inherits Card {
             rule: r;
             marked: root.marked;
             choices: root.choices;
-            enabled: Agents.on;
+            enabled: root.enabled;
             chosen(level) => { root.chosen(r.id, level); }
         }
         if root.rules.length == 0: Note {
@@ -138,6 +139,7 @@ component Rules inherits VerticalLayout {
         }
     }
     RuleCard {
+        enabled: Agents.on;
         title: @tr("Відкрити категорії");
         note: @tr("«Називати» — давати назви записам та імена мовцям.");
         none: @tr("Категорій немає. Додайте їх у розділі «Люди».");
@@ -154,6 +156,7 @@ component MoreRules inherits VerticalLayout {
     alignment: start;
     property <[string]> levels: [@tr("Немає"), @tr("Читати"), @tr("Читати й називати")];
     RuleCard {
+        enabled: Agents.on;
         title: @tr("Відкрити розмови з однією людиною");
         note: @tr("Лише ті, де, крім вас, говорить тільки ця людина.");
         none: @tr("Людей ще немає. Натисніть на мовця в записі й скажіть, хто це.");
@@ -162,6 +165,7 @@ component MoreRules inherits VerticalLayout {
         chosen(id, level) => { Agents.person(id, level); }
     }
     RuleCard {
+        enabled: Agents.on;
         title: @tr("Обмежити категорії");
         note: @tr("Сильніше за дозволи вище.");
         none: @tr("Категорій немає. Додайте їх у розділі «Люди».");

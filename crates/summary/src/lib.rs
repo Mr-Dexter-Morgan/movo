@@ -3,10 +3,13 @@
 //! beside the record. Nothing here shows text to the user: the program words the steps and errors itself.
 
 mod ask;
+pub mod compare;
 mod make;
+mod rules;
 pub mod server;
 mod talk;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use records::{Record, write_atomic};
@@ -14,6 +17,7 @@ use serde_json::{Value, json};
 
 pub use ask::{Heard, Model, Question};
 pub use make::{Shown, Step, make};
+pub use rules::Rules;
 pub use talk::Talk;
 
 pub const FILE: &str = "summary.json";
@@ -71,7 +75,11 @@ pub struct Summary {
     pub detailed: bool,
     /// the text it was made from (`Talk::mark`)
     pub of: String,
+    /// the speakers' names it was made with, by `records::speaker_key`: they are in the words of its points
+    pub names: BTreeMap<String, String>,
     pub about: String,
+    /// `about` is the user's
+    pub about_edited: bool,
     pub decisions: Vec<Point>,
     pub tasks: Vec<Point>,
     pub questions: Vec<Point>,
@@ -102,12 +110,67 @@ impl Summary {
     /// None: the record has no summary. A file that cannot be read is an error, never taken for none: it may hold the
     /// user's own words.
     pub fn load(rec: &Record) -> Result<Option<Summary>, String> {
-        let path = rec.dir.join(FILE);
-        match std::fs::read_to_string(&path) {
+        Summary::read(&rec.dir.join(FILE))
+    }
+
+    fn read(path: &Path) -> Result<Option<Summary>, String> {
+        match std::fs::read_to_string(path) {
             Ok(t) => Summary::from_json(&t).map(Some).ok_or_else(|| format!("{}: not a summary", path.display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(format!("{}: {e}", path.display())),
         }
+    }
+
+    /// With the names speakers have now where a point was written with «Мовець 1»: such a name is never declined, a
+    /// real one is, and stays as it was written.
+    pub fn named(mut self, talk: &Talk) -> Summary {
+        let mut renamed: Vec<(String, String)> = vec![];
+        for (key, was) in &mut self.names {
+            let Some(now) = talk.name_of(key) else { continue };
+            if now != was && was.split(' ').next_back().is_some_and(|n| n.parse::<u32>().is_ok()) {
+                renamed.push((std::mem::replace(was, now.into()), now.into()));
+            }
+        }
+        for (was, now) in &renamed {
+            let put = |s: &mut String| *s = replaced(s, was, now);
+            put(&mut self.about);
+            for p in Part::ALL {
+                self.part_mut(p).iter_mut().filter(|p| !p.edited).for_each(|p| put(&mut p.text));
+            }
+        }
+        self
+    }
+
+    /// Does what the user asked; false: what they saw is not there any more.
+    pub fn edit(&mut self, e: &Edit) -> bool {
+        let (text, due) = (e.point.text.trim(), e.point.due.trim());
+        let Some(part) = e.part else {
+            if self.about != e.was {
+                return false;
+            }
+            (self.about, self.about_edited) = (text.into(), true);
+            return true;
+        };
+        let points = self.part_mut(part);
+        let Some(at) = e.at else {
+            if text.is_empty() {
+                return false;
+            }
+            points.push(Point { text: text.into(), who: e.point.who.clone(), due: due.into(), edited: true, ..Default::default() });
+            return true;
+        };
+        if points.get(at).is_none_or(|p| p.text != e.was) {
+            return false;
+        }
+        if text.is_empty() {
+            points.remove(at);
+            return true;
+        }
+        let p = &mut points[at];
+        if (p.text.as_str(), p.who.as_str(), p.due.as_str()) != (text, e.point.who.as_str(), due) {
+            *p = Point { text: text.into(), who: e.point.who.clone(), due: due.into(), at: std::mem::take(&mut p.at), doubt: false, edited: true };
+        }
+        true
     }
 
     pub fn save(&self, rec: &Record) -> Result<(), String> {
@@ -135,7 +198,8 @@ impl Summary {
             }).collect()
         };
         json!({
-            "version": 1, "model": self.model, "made": self.made, "detailed": self.detailed, "of": self.of, "about": self.about,
+            "version": 1, "model": self.model, "made": self.made, "detailed": self.detailed, "of": self.of, "names": self.names,
+            "about": self.about, "about_edited": self.about_edited,
             "decisions": points(Part::Decisions), "tasks": points(Part::Tasks), "questions": points(Part::Questions),
         })
     }
@@ -146,7 +210,8 @@ impl Summary {
             return None;
         }
         let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
-        let mut out = Summary { model: s(&v["model"]), made: s(&v["made"]), detailed: v["detailed"] == true, of: s(&v["of"]), about: s(&v["about"]), ..Default::default() };
+        let mut out = Summary { model: s(&v["model"]), made: s(&v["made"]), detailed: v["detailed"] == true, of: s(&v["of"]), about: s(&v["about"]), about_edited: v["about_edited"] == true, ..Default::default() };
+        out.names = v["names"].as_object().into_iter().flatten().map(|(k, n)| (k.clone(), s(n))).collect();
         for p in Part::ALL {
             for x in v[p.key()].as_array()? {
                 out.part_mut(p).push(Point {
@@ -163,14 +228,79 @@ impl Summary {
     }
 }
 
+/// One change of the user's.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Edit {
+    /// none: what the talk was about
+    pub part: Option<Part>,
+    /// the point's place in its part; none: a new one
+    pub at: Option<usize>,
+    /// its words as the user saw them
+    pub was: String,
+    /// its new words, who and when; without words it is deleted
+    pub point: Point,
+}
+
+/// `s` with each `was` that is not a part of a longer word or number put as `now`.
+fn replaced(s: &str, was: &str, now: &str) -> String {
+    let (mut out, mut rest) = (String::new(), s);
+    while let Some(i) = rest.find(was) {
+        let (before, after) = (&rest[..i], &rest[i + was.len()..]);
+        let whole = !before.ends_with(char::is_alphanumeric) && !after.starts_with(char::is_alphanumeric);
+        out.push_str(before);
+        out.push_str(if whole { now } else { was });
+        rest = after;
+    }
+    out + rest
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn talk(names: &[(&str, &str)]) -> Talk {
+        Talk { lines: names.iter().map(|(k, n)| talk::Said { key: k.to_string(), name: n.to_string(), text: "так".into(), start: 0.0 }).collect() }
+    }
+
+    #[test]
+    fn a_speaker_named_later_is_named_in_the_points() {
+        let names = [("speaker:1", "Мовець 1"), ("speaker:10", "Мовець 10"), ("speaker:2", "Олена")];
+        let point = |t: &str, edited| Point { text: t.into(), edited, ..Default::default() };
+        let s = Summary {
+            names: names.iter().map(|(k, n)| (k.to_string(), n.to_string())).collect(),
+            about: "Мовець 1 і Мовець 10".into(),
+            tasks: vec![point("Мовець 1 напише Олені", false), point("Мовець 1 — мої слова", true)],
+            ..Default::default()
+        };
+        let now = s.clone().named(&talk(&[("speaker:1", "Сергій"), ("speaker:10", "Мовець 10"), ("speaker:2", "Леся")]));
+        assert_eq!(now.about, "Сергій і Мовець 10");
+        assert_eq!((now.tasks[0].text.as_str(), now.tasks[1].text.as_str()), ("Сергій напише Олені", "Мовець 1 — мої слова"));
+        assert_eq!(now.names["speaker:1"], "Сергій");
+        assert_eq!(s.clone().named(&talk(&names)), s);
+    }
+
+    #[test]
+    fn the_user_corrects_adds_and_deletes() {
+        let mut s = Summary { about: "а".into(), tasks: vec![Point { text: "б".into(), at: vec![5.0], doubt: true, ..Default::default() }], ..Default::default() };
+        let edit = |part, at, was: &str, text: &str| Edit { part, at, was: was.into(), point: Point { text: text.into(), who: "me".into(), due: " завтра ".into(), ..Default::default() } };
+        let tasks = Some(Part::Tasks);
+        assert!(!s.edit(&edit(tasks, Some(0), "інше", "в")) && !s.edit(&edit(tasks, Some(3), "б", "в")) && !s.edit(&edit(None, None, "в", "г")), "not what the user saw");
+        assert!(s.edit(&edit(tasks, Some(0), "б", " «в» \\ ")));
+        assert_eq!(s.tasks[0], Point { text: "«в» \\".into(), who: "me".into(), due: "завтра".into(), at: vec![5.0], doubt: false, edited: true });
+        assert!(s.edit(&edit(tasks, None, "", "нове")) && !s.edit(&edit(tasks, None, "", " ")));
+        assert!(s.tasks.len() == 2 && s.tasks[1].edited && s.tasks[1].at.is_empty());
+        assert!(s.edit(&edit(tasks, Some(0), "«в» \\", "")) && s.tasks.len() == 1);
+        assert!(s.edit(&edit(None, None, "а", "про все")) && s.about == "про все" && s.about_edited);
+        let mut kept = Summary { tasks: vec![Point { text: "б".into(), doubt: true, ..Default::default() }], ..Default::default() };
+        let mut same = edit(tasks, Some(0), "б", "б");
+        (same.point.who, same.point.due) = (String::new(), String::new());
+        assert!(kept.edit(&same) && !kept.tasks[0].edited && kept.tasks[0].doubt, "saved without a change is no correction");
+    }
+
     #[test]
     fn what_is_kept_comes_back_word_for_word() {
         let odd = "Ціна «5» \"six\" C:\\нова\\тека <b class=\"x\">\u{426}</b>";
-        let mut s = Summary { model: "qwen".into(), made: "2026-12-21T10:00:00Z".into(), detailed: true, of: "ab".into(), about: odd.into(), ..Default::default() };
+        let mut s = Summary { model: "qwen".into(), made: "2026-12-21T10:00:00Z".into(), detailed: true, of: "ab".into(), about: odd.into(), about_edited: true, names: [("me".to_string(), odd.to_string())].into(), ..Default::default() };
         s.tasks.push(Point { text: odd.into(), who: "speaker:2".into(), due: "до п'ятниці".into(), at: vec![1.5, 60.0], doubt: true, edited: false });
         s.questions.push(Point { text: odd.into(), edited: true, ..Default::default() });
         let dir = std::env::temp_dir().join(format!("movo-summary-{}", std::process::id()));

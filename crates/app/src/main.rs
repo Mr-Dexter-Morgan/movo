@@ -29,6 +29,8 @@ mod replacements;
 mod settings;
 mod settings_form;
 mod summaries;
+mod summary_model;
+mod summary_rules;
 mod summary_ui;
 mod text_edges;
 mod tray;

@@ -19,8 +19,8 @@ use crate::offers::{self, Offers};
 use crate::recording::{PassEnd, Phase, Records};
 use crate::records_search::Search;
 use crate::records_ui;
-use crate::summaries::{self, Summaries};
-use crate::summary_ui;
+use crate::summaries::Summaries;
+use crate::{summary_model, summary_rules, summary_ui};
 use crate::agents_ui;
 use crate::people_ui;
 use crate::models_ui;
@@ -35,7 +35,7 @@ use input::{LearnEvent, LearnLine};
 use pill::{Pill, PillHandle};
 use texts::{tr, trf};
 use settings_window::whatsnew::WhatsNew;
-use settings_window::{AgentsAction, Choice, Form, Hooks, PeopleAction, PlaybackAction, RecordPhase, SummaryAction, Update};
+use settings_window::{AgentsAction, Choice, Form, Hooks, PeopleAction, PlaybackAction, RecordPhase, SummaryAction, SummaryRule, Update};
 
 enum Event {
     Input(Input, f64),
@@ -85,6 +85,10 @@ enum Event {
     RecordChoose(String, Choice),
     /// asked on the tab of a record's summary (record key)
     Summary(String, SummaryAction),
+    SummaryRule(SummaryRule),
+    /// the model chosen for summaries; a file of the user's own for them
+    SummaryModel(String),
+    SummaryFile(PathBuf),
     /// a summary began, ended or got further; a model came or went
     SummaryProgress,
     /// a file chosen to import
@@ -369,6 +373,7 @@ pub fn run(exe: &Path, settings_path: &Path, updated: bool) -> Result<(), String
     let dir = settings_path.parent().unwrap_or(Path::new(".")).to_path_buf();
     models_ui::init(&dir);
     let (mut s, bad) = Settings::load(settings_path)?;
+    summary_model::set(&s.summary_model, &s.summary_file);
     texts::set(texts::from_setting(&s.ui_language));
     if !bad.is_empty() {
         win::warning_box(&bad.join("\n"));
@@ -636,7 +641,8 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
     let (retitle, search, people, agents, swaps) = (tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone());
     let title_back = ask(Event::RecordTitleBack, &tx);
     let (same_seen, records_model) = (ask(Event::RecordSameSeen, &tx), ask(Event::RecordsModel, &tx));
-    let (playback, summary) = (tx.clone(), tx.clone());
+    let (playback, summary, summary_file, summary_rule) = (tx.clone(), tx.clone(), tx.clone(), tx.clone());
+    let summary_model = ask(Event::SummaryModel, &tx);
     let (check, notes, apply) = (tx.clone(), tx.clone(), tx.clone());
     let place = Some(c.parts.window_place.clone());
     let written = replacements::load(dir_of(&c.parts.window_place));
@@ -685,6 +691,13 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             }),
             summary: Box::new(move |key, action| {
                 let _ = summary.send(Event::Summary(key, action));
+            }),
+            summary_rule: Box::new(move |rule| {
+                let _ = summary_rule.send(Event::SummaryRule(rule));
+            }),
+            summary_model,
+            summary_file: Box::new(move |file| {
+                let _ = summary_file.send(Event::SummaryFile(file));
             }),
             record_import: Box::new(move |file| {
                 let _ = import.send(Event::RecordImport(file));
@@ -761,8 +774,29 @@ fn page(c: &Controller<Live>, r: Option<&records::Record>, book: &records::Book)
 }
 
 fn summary_view(c: &Controller<Live>, r: &records::Record) -> settings_window::SummaryView {
-    let model = summaries::model(&Settings::models_store(dir_of(&c.parts.window_place))).is_some();
-    summary_ui::view(r, c.parts.summaries.stage(&r.dir), model)
+    summary_ui::view(r, c.parts.summaries.stage(&r.dir), writes_summaries(c))
+}
+
+/// A model for summaries is ready.
+fn writes_summaries(c: &Controller<Live>) -> bool {
+    summary_model::pick(&Settings::models_store(dir_of(&c.parts.window_place))).is_some()
+}
+
+/// The summary of a record the rules want, when it has none.
+fn summary_by_itself(c: &Controller<Live>, r: &records::Record) {
+    let root = c.parts.records.root();
+    if summary_rules::wants(root, r) && summary_rules::lacks(r) && writes_summaries(c) {
+        c.parts.summaries.add_auto(r.dir.clone(), summary_rules::detailed(root));
+    }
+}
+
+/// Ends those begun by themselves that the rules do not want any more.
+fn drop_unwanted(c: &Controller<Live>) {
+    for dir in c.parts.summaries.autos() {
+        if records::open(&dir, std::time::SystemTime::now()).is_ok_and(|r| !summary_rules::wants(c.parts.records.root(), &r)) {
+            c.parts.summaries.drop_auto(&dir);
+        }
+    }
 }
 
 fn show_page(p: Page) {
@@ -778,6 +812,11 @@ fn refresh_summary(c: &Controller<Live>) {
     let Some(r) = c.parts.shown.as_ref().and_then(|key| records_ui::find(c.parts.records.root(), key)) else { return };
     let view = summary_view(c, &r);
     pill::on_ui(move || settings_window::summary(view));
+}
+
+fn refresh_summary_rules(c: &Controller<Live>) {
+    let view = summary_rules::view(c.parts.records.root(), writes_summaries(c));
+    pill::on_ui(move || settings_window::summary_rules(view));
 }
 
 /// The records list (and the open record's page) in the settings window, as they are now, with the card of the
@@ -804,12 +843,14 @@ fn refresh_records(c: &Controller<Live>) -> Option<settings_window::PassCard> {
     };
     // a pass holds its model: Моделі shows which one cannot be deleted now
     models_ui::refresh();
+    let rules = summary_rules::view(c.parts.records.root(), writes_summaries(c));
     let open = page(c, c.parts.shown.as_ref().and_then(|key| list.iter().find(|r| records_ui::key(r) == *key)), &book);
     pill::on_ui(move || {
         if !searching {
             settings_window::records_found(None);
         }
         settings_window::people(people_ui::contacts(&book));
+        settings_window::summary_rules(rules);
         settings_window::records(&rows, phase);
         settings_window::agents(agents);
         settings_window::pass_card(shown);
@@ -867,8 +908,13 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             refresh_records(c);
         }
         Event::People(action) => {
-            if let Err(e) = people_ui::change(&root, action) {
+            let record = summary_rules::record_of(&action).map(str::to_string);
+            if let Err(e) = people_ui::change(&root, action.clone()).and_then(|()| summary_rules::follow(&root, &action)) {
                 c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e, Some(OPEN_PEOPLE));
+            }
+            drop_unwanted(c);
+            if let Some(r) = record.and_then(|key| records_ui::find(&root, &key)) {
+                summary_by_itself(c, &r);
             }
             refresh_records(c);
         }
@@ -983,10 +1029,33 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
         Event::Summary(key, action) => {
             if let Some(r) = records_ui::find(&root, &key) {
                 match action {
-                    SummaryAction::Make => c.parts.summaries.add(r.dir, false),
+                    SummaryAction::Make(detailed) => c.parts.summaries.add(r.dir, detailed.unwrap_or_else(|| summary_rules::detailed(&root))),
                     SummaryAction::Stop => c.parts.summaries.stop(&r.dir),
+                    SummaryAction::Copy => {
+                        let Some(text) = summary_ui::text(&r) else { return };
+                        let put = input::paste::put(&[input::paste::text_item(&text)], false);
+                        if let Err(e) = &put {
+                            c.parts.tray.notice(tr("Не вдалося скопіювати"), e, Some(OPEN));
+                        }
+                        let ok = put.is_ok();
+                        pill::on_ui(move || settings_window::record_copied(ok));
+                        return;
+                    }
+                    action => {
+                        if let Err(e) = summary_ui::change(&r, action) {
+                            c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e, Some(OPEN));
+                        }
+                    }
                 }
             }
+            refresh_summary(c);
+        }
+        Event::SummaryRule(rule) => {
+            if let Err(e) = summary_rules::change(&root, rule) {
+                c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e, Some(OPEN));
+            }
+            drop_unwanted(c);
+            refresh_summary_rules(c);
             refresh_summary(c);
         }
         Event::RecordChoose(key, choice) => {
@@ -1242,7 +1311,10 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     _ => pass_card = refresh_records(c),
                 }
             }
-            Event::SummaryProgress => refresh_summary(c),
+            Event::SummaryProgress => {
+                refresh_summary(c);
+                refresh_summary_rules(c);
+            }
             Event::RecordSearch(query) => {
                 c.parts.query = query;
                 refresh_records(c);
@@ -1252,7 +1324,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     pill::on_ui(move || settings_window::records_found(Some(keys)));
                 }
             }
-            ev @ (Event::RecordOpen(_) | Event::RecordPlayback(..) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::Summary(..) | Event::RecordChoose(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..) | Event::People(_) | Event::Agents(_) | Event::Replacements(_) | Event::RecordTitleBack(_) | Event::RecordSameSeen(_) | Event::RecordsChanged) => {
+            ev @ (Event::RecordOpen(_) | Event::RecordPlayback(..) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::Summary(..) | Event::SummaryRule(_) | Event::RecordChoose(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..) | Event::People(_) | Event::Agents(_) | Event::Replacements(_) | Event::RecordTitleBack(_) | Event::RecordSameSeen(_) | Event::RecordsChanged) => {
                 record_asked(c, ev, &tx);
             }
             Event::RecordFormat(i) => {
@@ -1470,6 +1542,27 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 c.parts.s.records_model = id;
                 c.parts.records.settings_changed(&c.parts.s);
             }
+            Event::SummaryModel(id) => {
+                save_one(path, |s| s.summary_model.clone_from(&id));
+                c.parts.s.summary_model = id;
+                summary_model::set(&c.parts.s.summary_model, &c.parts.s.summary_file);
+                models_ui::refresh();
+            }
+            Event::SummaryFile(file) => {
+                if !summary_model::is_gguf(&file) {
+                    models_ui::tell(summary_model::OWN, tr("Це не модель GGUF. Виберіть інший файл."));
+                    continue;
+                }
+                let file = file.display().to_string();
+                save_one(path, |s| (s.summary_model, s.summary_file) = (summary_model::OWN.into(), file.clone()));
+                (c.parts.s.summary_model, c.parts.s.summary_file) = (summary_model::OWN.into(), file);
+                summary_model::set(&c.parts.s.summary_model, &c.parts.s.summary_file);
+                models_ui::tell(summary_model::OWN, "");
+                // the program that runs it, when it is not here yet
+                models_ui::start(summary_model::OWN);
+                refresh_summary(c);
+                refresh_summary_rules(c);
+            }
             Event::Save(f, lists) => {
                 let mut new = c.parts.s.clone();
                 settings_form::apply(&f, &lists, &mut new);
@@ -1582,6 +1675,9 @@ fn record_done(c: &mut Controller<Live>, dir: &Path, r: PassEnd) {
         } else {
             c.parts.tray.set(Icon::Idle, &tip(&c.parts.s));
         }
+    }
+    if let (PassEnd::Done(_), Ok(r)) = (&r, records::open(dir, std::time::SystemTime::now())) {
+        summary_by_itself(c, &r);
     }
     refresh_records(c);
     match r {
