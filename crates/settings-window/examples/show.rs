@@ -1875,24 +1875,13 @@ mod tour {
 
     /// A record playing: the marked line moves on, another line is clicked, then «Мовець 1» is named from the list.
     mod talk {
-        pub const LENGTH: u32 = 235;
-        pub const PATH: &[(u32, f32, f32)] = &[
-            (0, 800.0, 470.0),
-            (40, 800.0, 470.0),
-            (66, 624.0, 397.0),
-            (120, 624.0, 397.0),
-            (156, 556.0, 134.0),
-            (164, 556.0, 134.0),
-            (182, 552.0, 210.0),
-            (190, 552.0, 210.0),
-            (214, 720.0, 330.0),
-            (LENGTH, 720.0, 330.0),
-        ];
-        pub const PRESSES: &[(u32, bool)] = &[(72, true), (74, false), (160, true), (162, false), (186, true), (188, false)];
+        pub const LENGTH: u32 = 250;
+        pub const PATH: &[(u32, f32, f32)] = &[(0, 800.0, 470.0), (40, 800.0, 470.0), (66, 624.0, 397.0), (120, 624.0, 397.0), (156, 556.0, 134.0), (172, 556.0, 134.0), (196, 552.0, 210.0), (208, 552.0, 210.0), (236, 720.0, 330.0), (LENGTH, 720.0, 330.0)];
+        pub const PRESSES: &[(u32, bool)] = &[(72, true), (74, false), (164, true), (166, false), (200, true), (202, false)];
         /// Heard at the start, then from the clicked line (its number) at a frame.
         pub const FROM: f32 = 20.8;
         pub const JUMP: (u32, usize) = (74, 5);
-        pub const NAMED: u32 = 188;
+        pub const NAMED: u32 = 202;
     }
 
     /// Заміни: a phrase typed into «Перевірити», the word put right under it.
@@ -1905,61 +1894,61 @@ mod tour {
 
     /// Люди: a new person, their name typed, a category given.
     mod people {
-        pub const LENGTH: u32 = 130;
-        pub const PATH: &[(u32, f32, f32)] = &[(0, 640.0, 250.0), (4, 640.0, 250.0), (22, 899.0, 25.0), (30, 899.0, 25.0), (68, 502.0, 146.0), (LENGTH, 502.0, 146.0)];
-        pub const PRESSES: &[(u32, bool)] = &[(24, true), (26, false), (74, true), (76, false)];
-        pub const ADDED: u32 = 27;
-        pub const TYPE: (u32, u32) = (33, 3);
-        pub const NAMED: u32 = 54;
-        pub const PUT: u32 = 77;
+        pub const LENGTH: u32 = 175;
+        pub const PATH: &[(u32, f32, f32)] = &[(0, 700.0, 300.0), (40, 899.0, 25.0), (78, 899.0, 25.0), (96, 502.0, 146.0), (LENGTH, 502.0, 146.0)];
+        pub const PRESSES: &[(u32, bool)] = &[(44, true), (46, false), (98, true), (100, false)];
+        pub const ADDED: u32 = 47;
+        pub const TYPE: (u32, u32) = (56, 4);
+        pub const NAMED: u32 = 82;
+        pub const PUT: u32 = 101;
     }
 
     /// The records of one person: chosen in the list «Усі люди», which closes then.
     mod filter {
-        pub const LENGTH: u32 = 130;
-        pub const PATH: &[(u32, f32, f32)] = &[(0, 560.0, 260.0), (4, 560.0, 260.0), (22, 374.0, 105.0), (32, 374.0, 105.0), (54, 370.0, 240.0), (70, 370.0, 240.0), (94, 330.0, 200.0), (LENGTH, 330.0, 200.0)];
-        pub const PRESSES: &[(u32, bool)] = &[(24, true), (26, false), (58, true), (60, false)];
-        pub const CLOSE: u32 = 74;
+        pub const LENGTH: u32 = 160;
+        pub const PATH: &[(u32, f32, f32)] = &[(0, 600.0, 300.0), (40, 374.0, 105.0), (52, 374.0, 105.0), (80, 370.0, 240.0), (96, 370.0, 240.0), (122, 330.0, 200.0), (LENGTH, 330.0, 200.0)];
+        pub const PRESSES: &[(u32, bool)] = &[(44, true), (46, false), (84, true), (86, false)];
+        pub const CLOSE: u32 = 102;
     }
 
     /// A record processed again: its progress, then both texts, one line kept as it was, the choice saved.
     mod compare {
-        pub const LENGTH: u32 = 150;
-        pub const PATH: &[(u32, f32, f32)] = &[(0, 700.0, 330.0), (36, 700.0, 330.0), (64, 562.0, 449.0), (78, 562.0, 449.0), (104, 868.0, 562.0), (LENGTH, 868.0, 562.0)];
-        pub const PRESSES: &[(u32, bool)] = &[(68, true), (70, false), (112, true), (114, false)];
-        pub const DONE: u32 = 30;
-        pub const SAVED: u32 = 115;
+        pub const LENGTH: u32 = 185;
+        pub const PATH: &[(u32, f32, f32)] = &[(0, 700.0, 330.0), (60, 700.0, 330.0), (92, 562.0, 449.0), (108, 562.0, 449.0), (136, 868.0, 562.0), (LENGTH, 868.0, 562.0)];
+        pub const PRESSES: &[(u32, bool)] = &[(98, true), (100, false), (142, true), (144, false)];
+        pub const DONE: u32 = 40;
+        pub const SAVED: u32 = 145;
     }
 
     /// Моделі: Parakeet UK downloaded (faster than in life) and used for the recordings.
     mod models {
-        pub const LENGTH: u32 = 130;
-        pub const PATH: &[(u32, f32, f32)] = &[(0, 640.0, 420.0), (2, 640.0, 420.0), (18, 480.0, 340.0), (74, 480.0, 340.0), (84, 500.0, 340.0), (LENGTH, 500.0, 340.0)];
-        pub const PRESSES: &[(u32, bool)] = &[(20, true), (22, false), (90, true), (92, false)];
+        pub const LENGTH: u32 = 155;
+        pub const PATH: &[(u32, f32, f32)] = &[(0, 640.0, 420.0), (36, 480.0, 340.0), (96, 480.0, 340.0), (108, 500.0, 340.0), (LENGTH, 500.0, 340.0)];
+        pub const PRESSES: &[(u32, bool)] = &[(40, true), (42, false), (114, true), (116, false)];
         /// Downloading from, until.
-        pub const LOAD: (u32, u32) = (23, 72);
-        pub const USED: u32 = 93;
+        pub const LOAD: (u32, u32) = (43, 94);
+        pub const USED: u32 = 117;
     }
 
     /// A word heard wrong: the line's pencil, the word, how to write it; «Заміни» opens with it.
     mod word {
-        pub const LENGTH: u32 = 170;
-        pub const PATH: &[(u32, f32, f32)] = &[(0, 700.0, 330.0), (4, 700.0, 330.0), (24, 922.0, 225.0), (32, 922.0, 225.0), (50, 681.0, 243.0), (92, 681.0, 243.0), (110, 600.0, 339.0), (LENGTH, 600.0, 339.0)];
-        pub const PRESSES: &[(u32, bool)] = &[(26, true), (28, false), (54, true), (56, false), (112, true), (114, false)];
-        pub const TYPE: (u32, u32) = (64, 3);
-        pub const ADDED: u32 = 88;
+        pub const LENGTH: u32 = 215;
+        pub const PATH: &[(u32, f32, f32)] = &[(0, 700.0, 330.0), (40, 922.0, 225.0), (52, 922.0, 225.0), (74, 681.0, 243.0), (120, 681.0, 243.0), (142, 600.0, 339.0), (LENGTH, 600.0, 339.0)];
+        pub const PRESSES: &[(u32, bool)] = &[(44, true), (46, false), (80, true), (82, false), (146, true), (148, false)];
+        pub const TYPE: (u32, u32) = (92, 3);
+        pub const ADDED: u32 = 114;
         /// Another replaced word joins the phrase to check.
-        pub const MORE: (u32, u32) = (117, 2);
+        pub const MORE: (u32, u32) = (152, 2);
     }
 
     /// Агенти: access switched on, a category to read, one person's talks to read and name.
     mod agents {
-        pub const LENGTH: u32 = 140;
-        pub const PATH: &[(u32, f32, f32)] = &[(0, 700.0, 170.0), (2, 700.0, 170.0), (18, 898.0, 81.0), (26, 898.0, 81.0), (44, 773.0, 192.0), (62, 773.0, 192.0), (88, 859.0, 370.0), (LENGTH, 859.0, 370.0)];
-        pub const PRESSES: &[(u32, bool)] = &[(20, true), (22, false), (48, true), (50, false), (92, true), (94, false)];
-        pub const ON: u32 = 22;
-        pub const READ: u32 = 50;
-        pub const NAME: u32 = 94;
+        pub const LENGTH: u32 = 185;
+        pub const PATH: &[(u32, f32, f32)] = &[(0, 700.0, 170.0), (40, 898.0, 81.0), (60, 898.0, 81.0), (92, 773.0, 192.0), (112, 773.0, 192.0), (142, 859.0, 370.0), (LENGTH, 859.0, 370.0)];
+        pub const PRESSES: &[(u32, bool)] = &[(46, true), (48, false), (100, true), (102, false), (148, true), (150, false)];
+        pub const ON: u32 = 48;
+        pub const READ: u32 = 102;
+        pub const NAME: u32 = 150;
     }
 
     /// The version the promo updates from, and to.
@@ -2234,7 +2223,7 @@ mod tour {
             whatsnew: false,
             at: Box::new(move |f| {
                 if f < DONE {
-                    at_percent(Some((40 + f * 2) as u8));
+                    at_percent(Some((40 + f * 3 / 2) as u8));
                 }
                 if f == DONE {
                     at_percent(None);
