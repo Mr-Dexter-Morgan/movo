@@ -377,6 +377,12 @@ fn show_records_with(minutes: u32) {
 
 /// The done sample record opened for the pictures: a short talk between named people, with the player.
 fn show_talk() {
+    settings_window::record_page(Some(talk_view()));
+    settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position: 24.0, time: "00:00:24".into(), playing: true, speed: 0, error: String::new() });
+}
+
+/// That record's page; its people are put into the window's list.
+fn talk_view() -> settings_window::RecordView {
     use settings_window::{Speaker, TextLine};
     let en = texts::current() == texts::Lang::En;
     let names = if en { ["Me", "Emma", "James"] } else { ["Я", "Олена", "Сергій"] };
@@ -429,7 +435,7 @@ fn show_talk() {
         })
         .collect();
     let speakers = [None, Some(6), Some(4)].into_iter().enumerate().map(|(i, person)| Speaker { key: KEYS[i].into(), name: names[i].into(), color: i as i32, person, named: person.is_some() }).collect();
-    settings_window::record_page(Some(settings_window::RecordView {
+    settings_window::RecordView {
         speakers,
         lines,
         meta: format!("{} · {}", texts::trf("Вчора, {}", &[&"16:30"]), texts::trf("{} хв", &[&2])),
@@ -437,8 +443,7 @@ fn show_talk() {
         playback_length: "00:01:36".into(),
         details: vec![(texts::tr("Обробка тривала").into(), texts::trf("{} с", &[&14])), (texts::tr("Модель").into(), "Parakeet".into()), (texts::tr("Голоси").into(), "3".into())],
         ..record_view(0)
-    }));
-    settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position: 24.0, time: "00:00:24".into(), playing: true, speed: 0, error: String::new() });
+    }
 }
 
 /// The people of the sample records.
@@ -1855,9 +1860,152 @@ mod tour {
         pub const SCROLL: (u32, u32, f32) = (28, 84, -10.0);
     }
 
+    /// Who promised what: a word typed into the search, its line found in the open record and played.
+    mod promise {
+        pub const LENGTH: u32 = 130;
+        pub const PATH: &[(u32, f32, f32)] = &[(0, 330.0, 74.0), (28, 330.0, 74.0), (54, 580.0, 356.0), (LENGTH, 580.0, 356.0)];
+        pub const PRESSES: &[(u32, bool)] = &[(2, true), (4, false), (62, true), (64, false)];
+        /// The word is typed from here, a letter every so many frames; the program answers a little after the last.
+        pub const TYPE: (u32, u32) = (7, 3);
+        pub const FOUND: u32 = 27;
+        pub const PLAY: u32 = 63;
+    }
+
+    /// A record playing: the marked line moves on, another line is clicked, then «Мовець 1» is named from the list.
+    mod talk {
+        pub const LENGTH: u32 = 235;
+        pub const PATH: &[(u32, f32, f32)] = &[
+            (0, 800.0, 470.0),
+            (40, 800.0, 470.0),
+            (66, 624.0, 397.0),
+            (120, 624.0, 397.0),
+            (156, 556.0, 134.0),
+            (164, 556.0, 134.0),
+            (182, 552.0, 210.0),
+            (190, 552.0, 210.0),
+            (214, 720.0, 330.0),
+            (LENGTH, 720.0, 330.0),
+        ];
+        pub const PRESSES: &[(u32, bool)] = &[(72, true), (74, false), (160, true), (162, false), (186, true), (188, false)];
+        /// Heard at the start, then from the clicked line (its number) at a frame.
+        pub const FROM: f32 = 20.8;
+        pub const JUMP: (u32, usize) = (74, 5);
+        pub const NAMED: u32 = 188;
+    }
+
+    /// Заміни: a phrase typed into «Перевірити», the word put right under it.
+    mod swaps {
+        pub const LENGTH: u32 = 120;
+        pub const PATH: &[(u32, f32, f32)] = &[(0, 600.0, 339.0), (LENGTH, 600.0, 339.0)];
+        pub const PRESSES: &[(u32, bool)] = &[(2, true), (4, false)];
+        pub const TYPE: (u32, u32) = (10, 2);
+    }
+
     /// The version the promo updates from, and to.
     const FROM: &str = "1.2.4";
     const TO: &str = "1.2.6";
+
+    /// Letter `n` of `text` typed at `from` + `n` × `step`.
+    fn type_at(f: u32, (from, step): (u32, u32), text: &str) {
+        if f < from || !(f - from).is_multiple_of(step) {
+            return;
+        }
+        if let Some(c) = text.chars().nth(((f - from) / step) as usize) {
+            super::keys(&[&c.to_string()]);
+        }
+    }
+
+    /// The talk of the pictures as the newest record of the list.
+    fn talk() -> settings_window::RecordView {
+        let mut v = super::talk_view();
+        (v.key, v.title) = (NEWEST.into(), "Telegram".into());
+        v.meta = format!("{} · {}", texts::trf("Сьогодні, {}", &[&"14:05"]), texts::trf("{} хв", &[&2]));
+        v
+    }
+
+    fn heard(position: f32) {
+        let s = position as u32;
+        let time = format!("00:{:02}:{:02}", s / 60, s % 60);
+        settings_window::record_playback(settings_window::PlaybackView { key: NEWEST.into(), position, time, playing: true, speed: 0, error: String::new() });
+    }
+
+    fn promise_script() -> Script {
+        use promise::*;
+        let word = if texts::current() == texts::Lang::En { "take care" } else { "візьму" };
+        show_rows_with(2);
+        settings_window::with_window(|ui| ui.set_page(0));
+        settings_window::record_page(Some(talk()));
+        let found = move || {
+            let mut v = talk();
+            v.lines.iter_mut().for_each(|l| l.hit = l.text.contains(word));
+            v.found = word.into();
+            v
+        };
+        let start = talk().lines[3].start;
+        Script {
+            length: LENGTH,
+            path: PATH,
+            presses: PRESSES,
+            whatsnew: false,
+            at: Box::new(move |f| {
+                type_at(f, TYPE, word);
+                if f == FOUND {
+                    settings_window::records_found(Some(vec![NEWEST.into()]));
+                    settings_window::record_page(Some(found()));
+                }
+                if f >= PLAY {
+                    heard(start + (f - PLAY) as f32 / FPS as f32);
+                }
+            }),
+        }
+    }
+
+    fn talk_script() -> Script {
+        use talk::*;
+        let unnamed = || {
+            let mut v = talk();
+            let name = texts::trf("Мовець {}", &[&1]);
+            for l in v.lines.iter_mut().filter(|l| l.speaker == "speaker:1") {
+                l.who.clone_from(&name);
+            }
+            if let Some(s) = v.speakers.iter_mut().find(|s| s.key == "speaker:1") {
+                (s.name, s.person, s.named) = (name, None, false);
+            }
+            v
+        };
+        show_rows_with(2);
+        settings_window::with_window(|ui| ui.set_page(0));
+        settings_window::record_page(Some(unnamed()));
+        let start = talk().lines[JUMP.1].start;
+        Script {
+            length: LENGTH,
+            path: PATH,
+            presses: PRESSES,
+            whatsnew: false,
+            at: Box::new(move |f| {
+                if f == NAMED {
+                    settings_window::record_page(Some(talk()));
+                }
+                heard(if f < JUMP.0 { FROM + f as f32 / FPS as f32 } else { start + (f - JUMP.0) as f32 / FPS as f32 });
+            }),
+        }
+    }
+
+    fn swaps_script() -> Script {
+        use swaps::*;
+        use texts::swap::{Replacements, Swap};
+        let en = texts::current() == texts::Lang::En;
+        let list = |heard: &[&str], write: &str| Swap { heard: heard.iter().map(|h| h.to_string()).collect(), write: write.into() };
+        let rows = if en {
+            vec![list(&["versell", "ver cell"], "Vercel"), list(&["pool request"], "pull request")]
+        } else {
+            vec![list(&["верцель", "версель"], "Vercel"), list(&["пул реквест"], "pull request")]
+        };
+        settings_window::replacements(Ok(Replacements { list: rows, ..Default::default() }));
+        settings_window::show_swaps();
+        let phrase = if en { "The site is on versell" } else { "Сайт уже на верцель" };
+        Script { length: LENGTH, path: PATH, presses: PRESSES, whatsnew: false, at: Box::new(move |f| type_at(f, TYPE, phrase)) }
+    }
 
     fn text_script() -> Script {
         use text::*;
@@ -1976,6 +2124,11 @@ mod tour {
 
     /// Three finished records, the newest first, in the window's language.
     pub fn show_rows() {
+        show_rows_with(12);
+    }
+
+    /// The same, the newest `minutes` long.
+    fn show_rows_with(minutes: u32) {
         use settings_window::{RecordPhase, Row, RowState};
         use texts::{tr, trf};
         let row = |key: &str, when: String, title: &str, min: u32, people: u32| Row {
@@ -1991,7 +2144,7 @@ mod tour {
         };
         settings_window::records(
             &[
-                row(NEWEST, trf("Сьогодні, {}", &[&"14:05"]), "Telegram", 12, 3),
+                row(NEWEST, trf("Сьогодні, {}", &[&"14:05"]), "Telegram", minutes, 3),
                 row("2026-12-06_16-30-00", trf("Вчора, {}", &[&"16:30"]), "Zoom", 48, 4),
                 row("2026-12-04_10-00-00", format!("4 {}", tr("грудня")), "Teams", 32, 3),
             ],
@@ -2088,7 +2241,7 @@ mod tour {
         }
     }
 
-    /// `name`: "settings" (default), "records", "text", "retry", "update" or "whatsnew".
+    /// `name`: "settings" (default), "records", "text", "retry", "update", "whatsnew", "promise", "talk" or "swaps".
     pub fn record(dir: PathBuf, name: &str) {
         std::fs::create_dir_all(&dir).unwrap();
         let script = match name {
@@ -2097,8 +2250,19 @@ mod tour {
             "retry" => retry_script(),
             "update" => update_script(),
             "whatsnew" => whatsnew_script(),
+            "promise" => promise_script(),
+            "talk" => talk_script(),
+            "swaps" => swaps_script(),
             _ => settings_script(),
         };
+        // written on another thread: a slow disk never holds the frame timer
+        let (pictures, queue) = std::sync::mpsc::channel::<(PathBuf, u32, u32, Vec<u8>)>();
+        let mut writer = Some(std::thread::spawn(move || {
+            for (path, w, h, px) in queue {
+                let _ = std::fs::write(path, [&w.to_le_bytes()[..], &h.to_le_bytes()[..], &px[..]].concat());
+            }
+        }));
+        let mut pictures = Some(pictures);
         let track: Rc<RefCell<Vec<String>>> = Rc::default();
         let frame = Rc::new(RefCell::new(0u32));
         let start = Instant::now();
@@ -2115,6 +2279,10 @@ mod tour {
             }
             let length = script.length;
             if f >= length {
+                drop(pictures.take());
+                if let Some(w) = writer.take() {
+                    let _ = w.join();
+                }
                 let _ = std::fs::write(dir.join("cursor.json"), format!("[{}]", track.borrow().join(",")));
                 let _ = std::fs::write(dir.join("done"), format!("frames {length}, most behind {} ms\n", *l));
                 println!("recorded {length} frames, most behind {} ms", *l);
@@ -2139,11 +2307,8 @@ mod tour {
             (script.at)(f);
             track.borrow_mut().push(format!("{{\"x\":{x:.1},\"y\":{y:.1},\"down\":{down}}}"));
             let shot = if script.whatsnew { settings_window::whatsnew::snapshot() } else { settings_window::snapshot() };
-            if let Some((w, h, px)) = shot {
-                let mut b = w.to_le_bytes().to_vec();
-                b.extend(h.to_le_bytes());
-                b.extend(px);
-                let _ = std::fs::write(dir.join(format!("{f:04}.rgba")), b);
+            if let (Some((w, h, px)), Some(pictures)) = (shot, &pictures) {
+                let _ = pictures.send((dir.join(format!("{f:04}.rgba")), w, h, px));
             }
         });
         slint::run_event_loop_until_quit().unwrap();
