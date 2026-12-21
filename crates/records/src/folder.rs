@@ -134,7 +134,7 @@ pub fn today() -> (i32, u32, u32) {
 }
 
 /// `t` in UTC as meta.json keeps times: "2026-12-06T12:05:00Z".
-pub(crate) fn stamp(t: SystemTime) -> Option<String> {
+pub fn stamp(t: SystemTime) -> Option<String> {
     let (u, _) = times(t).ok()?;
     Some(format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", u.wYear, u.wMonth, u.wDay, u.wHour, u.wMinute, u.wSecond))
 }
