@@ -1,5 +1,5 @@
-//! The settings window (one fixed size): sections in a sidebar, changes kept until Зберегти (it stays open), a new button learned inside it. Only the
-//! window: the program fills a `Form`, gets it back on Зберегти and runs the learning itself. Every function runs on the
+//! The settings window (one fixed size): sections in a sidebar, each change saved by itself, a new button learned inside it. Only the
+//! window: the program fills a `Form`, gets it back after each change and runs the learning itself. Every function runs on the
 //! UI thread (Slint's).
 
 use std::cell::RefCell;
@@ -331,7 +331,7 @@ pub struct PlaybackView {
 pub struct Hooks {
     /// the file that remembers where the window was closed, to open it there; None: always as at first
     pub place: Option<std::path::PathBuf>,
-    /// Зберегти (the window stays open)
+    /// something changed: the whole form, a moment after
     pub save: Box<dyn Fn(Form)>,
     /// Змінити…: start listening for a new button; answer with `learn_text` and `learned`
     pub learn: Box<dyn Fn()>,
@@ -462,6 +462,17 @@ thread_local! {
     static PREVIEW_DUE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static ICON_TIMER: slint::Timer = slint::Timer::default();
     static DONE_TIMER: slint::Timer = slint::Timer::default();
+    static SAVE_TIMER: slint::Timer = slint::Timer::default();
+}
+
+/// How long a setting rests before it is saved.
+const SAVE_AFTER: std::time::Duration = std::time::Duration::from_millis(250);
+
+fn save(o: &mut Open) {
+    SAVE_TIMER.with(slint::Timer::stop);
+    let f = read(&o.ui, &o.form);
+    (o.hooks.save)(f.clone());
+    o.form = f;
 }
 
 /// Set by checks: the window opens without taking the focus.
@@ -537,18 +548,11 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
             (o.hooks.learn_cancel)();
         });
     });
-    ui.on_save(|| {
-        with(|o| {
-            let f = read(&o.ui, &o.form);
-            (o.hooks.save)(f.clone());
-            o.form = f;
-            o.ui.set_changed(false);
-            o.ui.set_saved(true);
-        });
-        // the window stays open; "Збережено" fades after a moment
-        slint::Timer::single_shot(std::time::Duration::from_millis(1600), || {
-            with(|o| o.ui.set_saved(false));
-        });
+    // a slider dragged or several switches in a row: saved once, when it rests
+    ui.on_edited(|| {
+        SAVE_TIMER.with(|t| t.start(slint::TimerMode::SingleShot, SAVE_AFTER, || {
+            with(save);
+        }));
     });
     // runs inside the setters of other callbacks: once, after them
     ui.on_pill_look(|| {
@@ -733,7 +737,6 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
             ask_playback(PlaybackAction::Seek(at));
         }
     });
-    ui.on_cancel(close);
     ui.window().on_close_requested(|| {
         close();
         slint::CloseRequestResponse::HideWindow
@@ -835,6 +838,14 @@ pub fn update_state(version: &str, u: &Update) {
     });
 }
 
+/// Whether it starts with Windows, when Windows did not take what was asked.
+pub fn autostart(on: bool) {
+    with(|o| {
+        o.ui.set_autostart(on);
+        o.form.autostart = on;
+    });
+}
+
 pub fn is_open() -> bool {
     OPEN.with(|o| o.borrow().is_some())
 }
@@ -861,7 +872,7 @@ pub fn learn_press(label: &str, presses: usize) {
     });
 }
 
-/// Learning ended: `Some((trigger, label))` is the new button, kept until Зберегти; `None`: nothing chosen.
+/// Learning ended: `Some((trigger, label))` is the new button, saved at once; `None`: nothing chosen.
 pub fn learned(button: Option<(String, String)>) {
     with(|o| {
         o.ui.set_learning(false);
@@ -869,7 +880,7 @@ pub fn learned(button: Option<(String, String)>) {
             o.ui.set_presses(2);
             o.form.trigger = t;
             o.ui.set_trigger_label(label.into());
-            o.ui.set_changed(true);
+            save(o);
         }
     });
 }
@@ -1306,8 +1317,11 @@ fn open_dialog() -> Option<std::path::PathBuf> {
 /// Closes the window without saving; stops learning if it runs.
 pub fn close() {
     let open = OPEN.with(|o| o.borrow_mut().take());
-    if let Some(o) = open {
+    if let Some(mut o) = open {
         swaps::flush(&o);
+        if SAVE_TIMER.with(slint::Timer::running) {
+            save(&mut o);
+        }
         if let Some(key) = &o.record {
             (o.hooks.record_playback)(key.clone(), PlaybackAction::Leave);
         }
@@ -1388,7 +1402,6 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     let (sw, sh) = screen(f);
     ui.set_screen_w(sw);
     ui.set_screen_h(sh);
-    ui.set_changed(false);
 }
 
 fn read(ui: &SettingsWindow, f: &Form) -> Form {

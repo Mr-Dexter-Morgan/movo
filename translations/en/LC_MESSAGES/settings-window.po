@@ -95,9 +95,6 @@ msgstr "App language"
 msgid "Запускати разом із Windows"
 msgstr "Start with Windows"
 
-msgid "Збережено"
-msgstr "Saved"
-
 msgid "Закрити"
 msgstr "Close"
 

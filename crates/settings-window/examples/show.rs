@@ -2,7 +2,7 @@
 //!
 //! cargo run --release -p settings-window --example show                 the window to click through
 //! cargo run --release -p settings-window --example show -- --check <folder>
-//!   goes through every section, learning and Зберегти by itself, reports PASS / FAIL lines and saves each state as
+//!   goes through every section, learning and the saving by itself, reports PASS / FAIL lines and saves each state as
 //!   <name>.rgba (8-byte header: width, height as u32 LE; then RGBA rows) for tools/rgba_to_png.py.
 //! cargo run --release -p settings-window --example show -- --record <folder>
 //!   plays a tour for the promo video with pointer events sent into the window, starting from neutral values (no
@@ -178,11 +178,12 @@ fn sample() -> Form {
 fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
-    let (playback, choose, people) = (asked.clone(), asked.clone(), asked.clone());
+    let (playback, choose, people, form) = (asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (swaps, agents, back, seen, chosen) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (m1, m2, m3, m4, t1, s1) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
         place: None,
+        save: Box::new(move |f| form.borrow_mut().push(format!("form audio {} speakers {}", f.records_keep_audio, f.records_speakers))),
         update_check: Box::new(move || u1.borrow_mut().push("update check".into())),
         update_notes: Box::new(move || u2.borrow_mut().push("update notes".into())),
         update_apply: Box::new(move || u3.borrow_mut().push("update apply".into())),
@@ -784,7 +785,7 @@ fn main() {
             6 => {
                 ok(*previews.borrow() == [Some(4), None], "the Пігулка section shows the pill, leaving it hides it");
                 w(|ui| ui.set_page(1));
-                ok(w(|ui| !ui.get_changed()) == Some(true), "nothing changed yet: Зберегти is off");
+                ok(saved.borrow().is_empty(), "looking through the sections saves nothing");
                 w(|ui| ui.invoke_learn());
                 settings_window::learn_press("Миша X1", 1);
             }
@@ -806,7 +807,8 @@ fn main() {
                 settings_window::learned(Some(("mouse:x1".into(), "Миша X1".into())));
             }
             9 => {
-                ok(w(|ui| ui.get_trigger_label() == "Миша X1" && ui.get_changed() && !ui.get_learning()) == Some(true), "the new button shows, Зберегти is on");
+                ok(w(|ui| ui.get_trigger_label() == "Миша X1" && !ui.get_learning()) == Some(true), "the new button shows");
+                ok(saved.borrow().len() == 1 && saved.borrow()[0].trigger == "mouse:x1", "and is saved at once");
                 w(|ui| {
                     ui.set_beep(true);
                     ui.set_click(2);
@@ -820,16 +822,17 @@ fn main() {
                     ui.set_side_margin(50);
                     ui.set_size(130);
                     ui.set_transparency(70);
-                    ui.invoke_save();
+                    ui.invoke_edited();
+                    ui.invoke_edited();
                 });
+                ok(saved.borrow().len() == 1, "a slider being dragged is not saved at each step");
             }
             10 => {
-                let s = saved.borrow();
-                let f = s.first();
-                ok(s.len() == 1, "Зберегти gives the values back once");
+                let s = saved.borrow().clone();
+                let f = s.get(1);
+                ok(s.len() == 2, "several changes in a row are saved once, when they rest");
                 ok(f.is_some_and(|f| f.records_offer && f.records_speakers && f.records_drop_echo && !f.records_keep_audio && f.record_format == 0 && !f.records_delete_on_uninstall && f.threads == 4 && f.speed == 1 && f.check_updates && f.auto_update), "the records settings come back as given");
                 ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 0 && f.size == 130 && f.margin == 60 && f.side_margin == 50 && f.transparency == 70 && f.esc_cancels && f.lang == 0 && f.click == 2 && f.shortest == 0 && f.text_start == 2 && f.text_end == 1), "with the new button and the changed values");
-                ok(w(|ui| ui.get_saved() && !ui.get_changed()) == Some(true), "the window stays open: Збережено shows, Зберегти is off again");
                 ok(previews.borrow().last() == Some(&Some(0)), "the pill preview follows the chosen spot");
                 ok(
                     w(|ui| ui.window().with_winit_window(|ww: &slint::winit_030::winit::window::Window| {
@@ -842,7 +845,12 @@ fn main() {
                     let k = ui.window().scale_factor();
                     ((s.width as f32 / k).round(), (s.height as f32 / k).round())
                 }) == Some((960.0, 600.0)), "it opens at 960 × 600 at any screen scale");
+                w(|ui| {
+                    ui.set_beep(false);
+                    ui.invoke_edited();
+                });
                 settings_window::close();
+                ok(saved.borrow().len() == 3 && !saved.borrow()[2].beep, "a change made right before closing is saved");
                 ok(previews.borrow().last() == Some(&None), "closing the window hides the preview");
                 settings_window::open(sample(), quiet_hooks(), true).unwrap();
             }
@@ -1042,14 +1050,25 @@ fn main() {
             }
             31 => {
                 shot("records-settings");
-                ok(w(|ui| ui.get_records_settings() && ui.get_records_offer()) == Some(true), "Налаштування opens the recording settings apart from the list");
-                keys(&[&key(Key::Escape)]);
+                ok(w(|ui| ui.get_records_settings() && ui.get_records_offer() && ui.get_page() == 0) == Some(true), "Налаштування opens the recording settings over the list");
+                // the third switch, Зберігати аудіо
+                click(750.0, 300.0);
+                // the second tab
+                click(if english { 280.0 } else { 245.0 }, 142.0);
             }
             32 => {
-                ok(w(|ui| !ui.get_records_settings()) == Some(true), "Esc goes back from the recording settings to the list");
+                shot("records-settings-text");
+                click(750.0, 194.0);
+                ok(asked.borrow().last().is_some_and(|a| a == "form audio true speakers true"), "a switch there is saved by itself");
+                keys(&[&key(Key::Escape)]);
+                ok(w(|ui| !ui.get_records_settings() && ui.get_page() == 0) == Some(true), "Esc closes the recording settings");
+                w(|ui| ui.set_records_settings(true));
+                click(20.0, 580.0);
+                ok(w(|ui| !ui.get_records_settings()) == Some(true), "and so does a click outside them");
                 settings_window::record_page(Some(record_view(4)));
             }
             33 => {
+                ok(asked.borrow().iter().any(|a| a == "form audio true speakers false"), "the second tab has the text's switches");
                 keys(&[&key(Key::Escape)]);
             }
             34 => {
@@ -1086,7 +1105,7 @@ fn main() {
             37 => {
                 use settings_window::Update;
                 shot("update-bar");
-                ok(w(|ui| ui.get_fits()) == Some(true), "the update bar fits beside Закрити and Зберегти");
+                ok(w(|ui| ui.get_fits()) == Some(true), "the update bar fits");
                 let n = asked.borrow().len();
                 ok(asked.borrow()[n - 3..] == ["update check", "update notes", "update apply"], "Перевірити оновлення, Що нового and Оновити й перезапустити reach the program");
                 settings_window::update_state("1.2.0", &Update::Unavailable);

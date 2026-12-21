@@ -39,7 +39,7 @@ enum Event {
     Input(Input, f64),
     Done(Outcome),
     Menu(usize),
-    /// Зберегти in the settings window, with the lists its choices point into
+    /// a setting changed in the settings window: its form, with the lists its choices point into
     Save(Box<Form>, Lists),
     /// the settings window asks to listen for a new button
     LearnStart,
@@ -969,12 +969,13 @@ fn learn_text(line: &LearnLine) -> Option<String> {
 }
 
 /// The settings now in force for everything running.
-fn apply_live(c: &mut Controller<Live>, new: Settings, tx: &Sender<Event>) {
+/// `learning` a new button: the old one stays off, it is listened to again after that.
+fn apply_live(c: &mut Controller<Live>, new: Settings, learning: bool, tx: &Sender<Event>) {
     let old = std::mem::replace(&mut c.parts.s, new);
     let s = c.parts.s.clone();
     texts::set(texts::from_setting(&s.ui_language));
     c.rules = Rules::of(&s);
-    if !s.trigger.is_empty() && (s.trigger != old.trigger || s.esc_cancels != old.esc_cancels || c.parts.listener.is_none()) {
+    if !learning && !s.trigger.is_empty() && (s.trigger != old.trigger || s.esc_cancels != old.esc_cancels || c.parts.listener.is_none()) {
         c.parts.listener = None; // the old hooks go first
         match listen(&s, tx) {
             Ok(l) => c.parts.listener = Some(l),
@@ -1406,12 +1407,15 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     let r = if f.autostart { rv.enable(cmd) } else { rv.disable(cmd) };
                     if let Err(e) = r {
                         win::error_box(&e);
+                        // else every later change would try it again
+                        let on = rv.is_on(cmd);
+                        pill::on_ui(move || settings_window::autostart(on));
                     }
                 }
                 let relabel = new.ui_language != c.parts.s.ui_language;
                 // the first button saved starts dictation, so it gets the notice a start with a button gets
                 let started = c.parts.s.trigger.is_empty() && !new.trigger.is_empty();
-                apply_live(c, new, &tx);
+                apply_live(c, new, learning.is_some(), &tx);
                 c.parts.records.settings_changed(&c.parts.s);
                 let installs = c.parts.s.installs_updates();
                 looking.set(c.parts.s.check_updates, installs);

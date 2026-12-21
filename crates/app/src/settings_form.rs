@@ -471,7 +471,7 @@ mod tests {
         let (mut f, lists) = form(&s, &model(), &[], false);
         assert_eq!(f.record_formats, crate::records_ui::formats());
         assert_eq!(f.record_formats[f.record_format].0, "txt");
-        // the window was open while a record was saved as .md: Зберегти of the settings keeps that
+        // the window was open while a record was saved as .md: Зберегти keeps that
         f.record_format = 0;
         let mut back = settings(|s| s.records_format = "md".into());
         apply(&f, &lists, &mut back);

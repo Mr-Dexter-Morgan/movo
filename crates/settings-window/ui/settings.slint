@@ -1,14 +1,15 @@
-// The settings window: sections in a sidebar, changes kept until Зберегти. All values come from and go back to the
+// The settings window: sections in a sidebar, each change saved by itself. All values come from and go back to the
 // program (crates/settings-window/src/lib.rs); this file only draws them.
 
 import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
 import { Btn, SplitBtn, IconBtn, Icons, MenuEntry, Toggle, Choice, Range } from "controls.slint";
-import { Card, Line, TitleEdit, Half } from "parts.slint";
+import { Card, Line, TitleEdit, Half, Row } from "parts.slint";
 import { People, PeoplePage, Tag, TagLine, TagMark, DropBtn, CategoryFilter, PeopleFilter, RecordCategories, PersonPicker } from "people.slint";
 import { Agents, AgentRule, AgentRecord, AgentsPage } from "agents.slint";
 import { RecordPlayer, RecordLine, TrackPart, Voices } from "record-player.slint";
 import { RecordCompare, CompareRow } from "record-compare.slint";
 import { Swaps, SwapRow, SwapsPage, WordSwap } from "swaps.slint";
+import { RecordSettings } from "record-settings.slint";
 export { RecordLine, TrackPart, CompareRow, People, Agents, AgentRule, AgentRecord, Swaps, SwapRow }
 export { WhatsNewWindow, WhatsNewVersion } from "whatsnew.slint";
 
@@ -639,40 +640,6 @@ component NavGroup inherits HorizontalLayout {
     }
 }
 
-// one setting: title and an optional note on the left, its control on the right
-component Row inherits Rectangle {
-    in property <string> title;
-    in property <string> note;
-    in property <bool> enabled: true;
-    min-height: 52px;
-    opacity: enabled ? 1 : 0.45;
-    animate opacity { duration: 150ms; }
-    HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
-        padding-top: 8px;
-        padding-bottom: 8px;
-        spacing: 12px;
-        cross-axis-alignment: center;
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 1;
-            Text {
-                text: root.title;
-                color: Palette.foreground;
-                wrap: word-wrap;
-            }
-            if root.note != "": Text {
-                text: root.note;
-                color: Palette.foreground.with-alpha(0.65);
-                font-size: 12px;
-                wrap: word-wrap;
-            }
-        }
-        @children
-    }
-}
-
 // a page fades in when its section is chosen; all pages lie in one place
 component Page inherits VerticalLayout {
     in property <bool> shown;
@@ -912,7 +879,7 @@ export component SettingsWindow inherits Window {
         root.record-show(root.pass-key);
     }
     in-out property <bool> record-open;
-    // the recording settings page instead of the list
+    // the recording settings, a window over the list
     in-out property <bool> records-settings;
     in property <string> record-title;
     in property <string> record-meta;
@@ -931,7 +898,7 @@ export component SettingsWindow inherits Window {
     in property <int> playback-rate;
     in property <string> playback-error;
     in property <[TrackPart]> playback-parts;
-    out property <bool> playback-visible: root.page == 0 && root.record-open && !root.records-settings && root.playback-duration > 0;
+    out property <bool> playback-visible: root.page == 0 && root.record-open && root.playback-duration > 0;
     // the line of the text at a moment (see track.rs), and the one at the place heard now
     pure callback playback-line-at(float) -> int;
     property <int> playback-line: root.playback-begun ? root.playback-line-at(root.playback-position) : -1;
@@ -1215,9 +1182,6 @@ export component SettingsWindow inherits Window {
     in property <float> screen-w: 1920;
     in property <float> screen-h: 1040;
 
-    in-out property <bool> changed;
-    // "Збережено" shows for a moment after Зберегти
-    in-out property <bool> saved;
     in-out property <bool> learning;
     in property <string> learn-text;
     // while learning: the button pressed last, how many times, and whether it is down now
@@ -1227,20 +1191,21 @@ export component SettingsWindow inherits Window {
 
     callback learn();
     callback learn-cancel();
-    callback save();
-    callback cancel();
+    // any setting changed: the program saves it a moment later
+    callback edited();
     // the pill dragged on the screen picture: its top-left and size, screen pixels
     // a spot on the screen picture: the pill goes there
     callback pick(int);
     pick(i) => {
         root.position = i;
-        root.changed = true;
+        root.edited();
     }
     // anything the pill preview shows changed (section, place, look)
     callback pill-look();
     changed page => {
         root.pill-look();
         root.drop = "";
+        root.records-settings = false;
     }
     changed overlay => { root.pill-look(); }
     changed position => { root.pill-look(); }
@@ -1250,9 +1215,13 @@ export component SettingsWindow inherits Window {
     changed transparency => { root.pill-look(); }
     changed theme => { root.pill-look(); }
 
-    // Esc steps back from a record's page or the recording settings (a field being edited, or the delete question,
+    // Esc closes the recording settings or steps back from a record's page (a field being edited, or the delete question,
     // takes it first)
     public function go-back() -> bool {
+        if root.records-settings {
+            root.records-settings = false;
+            return true;
+        }
         if root.drop != "" || root.picking {
             root.drop = "";
             root.record-finish-rename(false);
@@ -1275,10 +1244,6 @@ export component SettingsWindow inherits Window {
             root.details-open = false;
             return true;
         }
-        if root.page == 0 && root.records-settings {
-            root.records-settings = false;
-            return true;
-        }
         if root.page == 0 && root.record-open {
             root.record-finish-rename(true);
             root.record-open = false;
@@ -1293,10 +1258,17 @@ export component SettingsWindow inherits Window {
     property <bool> wide: root.width >= 1440px;
     pure function list(narrow: length) -> length { return Math.clamp((root.width - 180px) * 0.19, narrow, 400px); }
     out property <length> page-width: column.width;
-    property <bool> bar: !((root.page == 0 && !root.records-settings) || root.page == 8 || root.page == 9 || root.page == 10) || root.changed || root.saved || root.update-offered;
+    property <bool> bar: root.update-offered && root.page != 6;
     // a field or button that held the focus may be gone with its page: Esc keeps working
     changed record-open => { keys.focus(); }
-    changed records-settings => { keys.focus(); }
+    changed records-settings => {
+        if root.records-settings {
+            root.drop = "";
+            record-settings.focus();
+        } else {
+            keys.focus();
+        }
+    }
     changed record-editing => {
         if root.record-editing == "" {
             keys.focus();
@@ -1436,7 +1408,7 @@ export component SettingsWindow inherits Window {
                         Page {
                             width: parent.width;
                             height: parent.height;
-                            shown: root.page == 0 && !root.records-settings;
+                            shown: root.page == 0;
                             fill: true;
                             HorizontalLayout {
                                 padding-left: 4px;
@@ -2115,7 +2087,6 @@ export component SettingsWindow inherits Window {
                                 vertical-stretch: 1;
                                 open-record(key) => {
                                     root.page = 0;
-                                    root.records-settings = false;
                                     root.record-show(key);
                                 }
                             }
@@ -2130,7 +2101,6 @@ export component SettingsWindow inherits Window {
                                 room: root.width;
                                 open-record(key) => {
                                     root.page = 0;
-                                    root.records-settings = false;
                                     root.record-show(key);
                                 }
                             }
@@ -2143,109 +2113,6 @@ export component SettingsWindow inherits Window {
                             SwapsPage {
                                 wide: root.wide;
                                 vertical-stretch: 1;
-                            }
-                        }
-                        // Записи: the recording settings, apart from a long list
-                        Page {
-                            width: parent.width;
-                            height: parent.height;
-                            shown: root.page == 0 && root.records-settings;
-                            HorizontalLayout {
-                                padding-left: 4px;
-                                alignment: start;
-                                Text {
-                                    text: "← " + @tr("Записи");
-                                    color: back-settings.has-hover ? Palette.foreground : Palette.foreground.with-alpha(0.7);
-                                    back-settings := TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.records-settings = false; }
-                                    }
-                                }
-                            }
-                            HorizontalLayout {
-                                padding-left: 4px;
-                                Text {
-                                    text: @tr("Налаштування запису");
-                                    font-size: 17px;
-                                    font-weight: 600;
-                                }
-                            }
-                            GridLayout {
-                                spacing: 10px;
-                                Half {
-                                    wide: root.wide;
-                                    Card {
-                                        Row {
-                                            title: @tr("Пропонувати запис, коли програма починає дзвінок");
-                                            note: @tr("Telegram, Zoom, Teams та інші, що вмикають мікрофон");
-                                            Toggle {
-                                                checked <=> root.records-offer;
-                                                toggled => { root.changed = true; }
-                                            }
-                                        }
-                                        Line { }
-                                        Row {
-                                            title: @tr("Розрізняти співрозмовників");
-                                            note: @tr("Мовець 1, Мовець 2… у кожній розмові окремо");
-                                            Toggle {
-                                                checked <=> root.records-speakers;
-                                                toggled => { root.changed = true; }
-                                            }
-                                        }
-                                        Line { }
-                                        Row {
-                                            title: @tr("Прибирати луну з колонок");
-                                            note: @tr("Щоб слова співрозмовника не записувалися як ваші. У навушниках можна вимкнути");
-                                            Toggle {
-                                                checked <=> root.records-drop-echo;
-                                                toggled => { root.changed = true; }
-                                            }
-                                        }
-                                        Line { }
-                                        Row {
-                                            title: @tr("Мови розмов");
-                                            note: @tr("Для вбудованої моделі. Інші моделі розпізнають свої мови");
-                                            Choice {
-                                                width: 230px;
-                                                model: root.records-langs;
-                                                current-index <=> root.records-lang;
-                                                selected => { root.changed = true; }
-                                            }
-                                        }
-                                    }
-                                }
-                                Half {
-                                    second: true;
-                                    wide: root.wide;
-                                    Card {
-                                        Row {
-                                            title: @tr("Зберігати аудіо");
-                                            note: @tr("Близько 230 МБ на годину. Без аудіо зберігається лише текст");
-                                            Toggle {
-                                                checked <=> root.records-keep-audio;
-                                                toggled => { root.changed = true; }
-                                            }
-                                        }
-                                        Line { }
-                                        Row {
-                                            title: @tr("Показувати текст під час запису");
-                                            note: @tr("Навантажує комп'ютер під час дзвінка. Текст однаково з'явиться після запису");
-                                            Toggle {
-                                                checked <=> root.records-live-text;
-                                                toggled => { root.changed = true; }
-                                            }
-                                        }
-                                        Line { }
-                                        Row {
-                                            title: @tr("Видаляти записи разом із програмою");
-                                            note: @tr("Інакше після видалення Movo вони лишаються на комп'ютері");
-                                            Toggle {
-                                                checked <=> root.records-delete-on-uninstall;
-                                                toggled => { root.changed = true; }
-                                            }
-                                        }
-                                    }
-                                }
                             }
                         }
                         Page {
@@ -2329,7 +2196,7 @@ export component SettingsWindow inherits Window {
                                             note: @tr("Нічого не вставляється");
                                             Toggle {
                                                 checked <=> root.esc-cancels;
-                                                toggled => { root.changed = true; }
+                                                toggled => { root.edited(); }
                                             }
                                         }
                                     }
@@ -2345,7 +2212,7 @@ export component SettingsWindow inherits Window {
                                                 width: 230px;
                                                 model: root.click-list;
                                                 current-index <=> root.click;
-                                                selected => { root.changed = true; }
+                                                selected => { root.edited(); }
                                             }
                                         }
                                         Line { }
@@ -2356,7 +2223,7 @@ export component SettingsWindow inherits Window {
                                                 width: 230px;
                                                 model: root.shortest-list;
                                                 current-index <=> root.shortest;
-                                                selected => { root.changed = true; }
+                                                selected => { root.edited(); }
                                             }
                                         }
                                     }
@@ -2378,7 +2245,7 @@ export component SettingsWindow inherits Window {
                                                 width: 230px;
                                                 model: root.langs;
                                                 current-index <=> root.lang;
-                                                selected => { root.changed = true; }
+                                                selected => { root.edited(); }
                                             }
                                         }
                                         Line { }
@@ -2387,7 +2254,7 @@ export component SettingsWindow inherits Window {
                                             note: @tr("Велика чи маленька літера, пробіли й крапка — як у тексті навколо курсора");
                                             Toggle {
                                                 checked <=> root.fit-text;
-                                                toggled => { root.changed = true; }
+                                                toggled => { root.edited(); }
                                             }
                                         }
                                         // the fixed choices, used when the text is not fitted to the field
@@ -2441,7 +2308,7 @@ export component SettingsWindow inherits Window {
                                                         enabled: !root.fit-text;
                                                         model: root.text-starts;
                                                         current-index <=> root.text-start;
-                                                        selected => { root.changed = true; }
+                                                        selected => { root.edited(); }
                                                     }
                                                 }
                                                 Line { }
@@ -2454,7 +2321,7 @@ export component SettingsWindow inherits Window {
                                                         enabled: !root.fit-text;
                                                         model: root.text-ends;
                                                         current-index <=> root.text-end;
-                                                        selected => { root.changed = true; }
+                                                        selected => { root.edited(); }
                                                     }
                                                 }
                                                 Line { }
@@ -2464,7 +2331,7 @@ export component SettingsWindow inherits Window {
                                                     Toggle {
                                                         enabled: !root.fit-text;
                                                         checked <=> root.trailing-space;
-                                                        toggled => { root.changed = true; }
+                                                        toggled => { root.edited(); }
                                                     }
                                                 }
                                             }
@@ -2479,7 +2346,7 @@ export component SettingsWindow inherits Window {
                                             title: @tr("Довгий текст ділити на абзаци");
                                             Toggle {
                                                 checked <=> root.paragraphs;
-                                                toggled => { root.changed = true; }
+                                                toggled => { root.edited(); }
                                             }
                                         }
                                         Line { }
@@ -2487,7 +2354,7 @@ export component SettingsWindow inherits Window {
                                             title: @tr("Підсилювати тихий голос");
                                             Toggle {
                                                 checked <=> root.auto-gain;
-                                                toggled => { root.changed = true; }
+                                                toggled => { root.edited(); }
                                             }
                                         }
                                     }
@@ -2509,7 +2376,7 @@ export component SettingsWindow inherits Window {
                                                 width: 230px;
                                                 model: root.devices;
                                                 current-index <=> root.device;
-                                                selected => { root.changed = true; }
+                                                selected => { root.edited(); }
                                             }
                                         }
                                     }
@@ -2523,7 +2390,7 @@ export component SettingsWindow inherits Window {
                                             note: @tr("Перше слово може трохи обрізатися");
                                             Toggle {
                                                 checked <=> root.mic-only;
-                                                toggled => { root.changed = true; }
+                                                toggled => { root.edited(); }
                                             }
                                         }
                                         Line { }
@@ -2531,7 +2398,7 @@ export component SettingsWindow inherits Window {
                                             title: @tr("Звук на початку й у кінці запису");
                                             Toggle {
                                                 checked <=> root.beep;
-                                                toggled => { root.changed = true; }
+                                                toggled => { root.edited(); }
                                             }
                                         }
                                     }
@@ -2548,7 +2415,7 @@ export component SettingsWindow inherits Window {
                                     title: @tr("Показувати індикатор запису");
                                     Toggle {
                                         checked <=> root.overlay;
-                                        toggled => { root.changed = true; }
+                                        toggled => { root.edited(); }
                                     }
                                 }
                             }
@@ -2588,7 +2455,7 @@ export component SettingsWindow inherits Window {
                                         enabled: root.overlay;
                                         model: [@tr("Як у Windows"), @tr("Світла"), @tr("Темна")];
                                         current-index <=> root.theme;
-                                        selected => { root.changed = true; }
+                                        selected => { root.edited(); }
                                     }
                                     Rectangle { height: 8px; }
                                     HorizontalLayout {
@@ -2609,7 +2476,7 @@ export component SettingsWindow inherits Window {
                                         value: root.margin;
                                         changed(v) => {
                                             root.margin = Math.round(v / 10) * 10;
-                                            root.changed = true;
+                                            root.edited();
                                         }
                                     }
                                     Rectangle { height: 4px; }
@@ -2633,7 +2500,7 @@ export component SettingsWindow inherits Window {
                                         value: root.side-margin;
                                         changed(v) => {
                                             root.side-margin = Math.round(v / 10) * 10;
-                                            root.changed = true;
+                                            root.edited();
                                         }
                                     }
                                 }
@@ -2653,7 +2520,7 @@ export component SettingsWindow inherits Window {
                                             value: root.size;
                                             changed(v) => {
                                                 root.size = Math.round(v / 10) * 10;
-                                                root.changed = true;
+                                                root.edited();
                                             }
                                         }
                                         Text {
@@ -2675,7 +2542,7 @@ export component SettingsWindow inherits Window {
                                             value: root.transparency;
                                             changed(v) => {
                                                 root.transparency = Math.round(v / 5) * 5;
-                                                root.changed = true;
+                                                root.edited();
                                             }
                                         }
                                         Text {
@@ -2703,7 +2570,7 @@ export component SettingsWindow inherits Window {
                                                 // the languages by their own names
                                                 model: [@tr("Як у Windows"), "Українська", "English"];
                                                 current-index <=> root.ui-lang;
-                                                selected => { root.changed = true; }
+                                                selected => { root.edited(); }
                                             }
                                         }
                                         Line { }
@@ -2711,7 +2578,7 @@ export component SettingsWindow inherits Window {
                                             title: @tr("Запускати разом із Windows");
                                             Toggle {
                                                 checked <=> root.autostart;
-                                                toggled => { root.changed = true; }
+                                                toggled => { root.edited(); }
                                             }
                                         }
                                         Line { }
@@ -2720,7 +2587,7 @@ export component SettingsWindow inherits Window {
                                             note: @tr("Покаже, що нового, а встановлювати чи ні, вирішите ви");
                                             Toggle {
                                                 checked <=> root.check-updates;
-                                                toggled => { root.changed = true; }
+                                                toggled => { root.edited(); }
                                             }
                                         }
                                         Line { }
@@ -2730,7 +2597,7 @@ export component SettingsWindow inherits Window {
                                             Toggle {
                                                 enabled: root.check-updates;
                                                 checked <=> root.auto-update;
-                                                toggled => { root.changed = true; }
+                                                toggled => { root.edited(); }
                                             }
                                         }
                                     }
@@ -2751,7 +2618,7 @@ export component SettingsWindow inherits Window {
                                                 width: 230px;
                                                 model: root.threads-list;
                                                 current-index <=> root.threads;
-                                                selected => { root.changed = true; }
+                                                selected => { root.edited(); }
                                             }
                                         }
                                         Line { }
@@ -2762,7 +2629,7 @@ export component SettingsWindow inherits Window {
                                                 width: 230px;
                                                 model: root.speeds;
                                                 current-index <=> root.speed;
-                                                selected => { root.changed = true; }
+                                                selected => { root.edited(); }
                                             }
                                         }
                                     }
@@ -3021,7 +2888,7 @@ export component SettingsWindow inherits Window {
                                             }
                                             Toggle {
                                                 checked <=> root.keep-dictations;
-                                                toggled => { root.changed = true; }
+                                                toggled => { root.edited(); }
                                             }
                                         }
                                     }
@@ -3029,7 +2896,6 @@ export component SettingsWindow inherits Window {
                             }
                         }
                 }
-                // nothing to save on the records and the people: there it comes only with something to say
                 Rectangle {
                     height: root.bar ? foot.preferred-height : 0;
                     min-width: foot.min-width;
@@ -3043,7 +2909,7 @@ export component SettingsWindow inherits Window {
                         padding-right: 16px;
                         spacing: 8px;
                         // a new version is there: said on every section but Про програму, which says it itself
-                        if root.update-offered && root.page != 6: HorizontalLayout {
+                        HorizontalLayout {
                             spacing: 8px;
                             Text {
                                 text: @tr("Є нова версія {}", root.update-version);
@@ -3056,27 +2922,26 @@ export component SettingsWindow inherits Window {
                             }
                         }
                         Rectangle { horizontal-stretch: 1; }
-                        Text {
-                            text: @tr("Збережено");
-                            vertical-alignment: center;
-                            color: Palette.foreground.with-alpha(0.7);
-                            opacity: root.saved ? 1 : 0;
-                            animate opacity { duration: 250ms; }
-                        }
-                        Rectangle { width: 4px; }
-                        Btn {
-                            text: root.changed ? @tr("Скасувати") : @tr("Закрити");
-                            clicked => { root.cancel(); }
-                        }
-                        Btn {
-                            text: @tr("Зберегти");
-                            primary: true;
-                            enabled: root.changed && !root.learning;
-                            clicked => { root.save(); }
-                        }
                     }
                 }
             }
+        }
+        record-settings := RecordSettings {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            shown: root.records-settings;
+            offer <=> root.records-offer;
+            speakers <=> root.records-speakers;
+            drop-echo <=> root.records-drop-echo;
+            keep-audio <=> root.records-keep-audio;
+            live-text <=> root.records-live-text;
+            delete-on-uninstall <=> root.records-delete-on-uninstall;
+            langs: root.records-langs;
+            lang <=> root.records-lang;
+            edited => { root.edited(); }
+            close => { root.records-settings = false; }
         }
         if root.drop == "categories": CategoryFilter {
             x: 0;

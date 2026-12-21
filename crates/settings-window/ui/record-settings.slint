@@ -1,0 +1,86 @@
+// How conversations are recorded and written, in a window over the records. `edited` after each change.
+
+import { Toggle, Choice } from "controls.slint";
+import { Card, Line, Row } from "parts.slint";
+import { Dialog } from "dialog.slint";
+
+export component RecordSettings inherits Dialog {
+    in-out property <bool> offer;
+    in-out property <bool> speakers;
+    in-out property <bool> drop-echo;
+    in-out property <bool> keep-audio;
+    in-out property <bool> live-text;
+    in-out property <bool> delete-on-uninstall;
+    in property <[string]> langs;
+    in-out property <int> lang;
+    callback edited();
+    title: @tr("Налаштування запису");
+    tabs: [@tr("Запис"), @tr("Текст")];
+    if root.tab == 0: Card {
+        Row {
+            title: @tr("Пропонувати запис, коли програма починає дзвінок");
+            note: @tr("Telegram, Zoom, Teams та інші, що вмикають мікрофон");
+            Toggle {
+                checked <=> root.offer;
+                toggled => { root.edited(); }
+            }
+        }
+        Line { }
+        Row {
+            title: @tr("Прибирати луну з колонок");
+            note: @tr("Щоб слова співрозмовника не записувалися як ваші. У навушниках можна вимкнути");
+            Toggle {
+                checked <=> root.drop-echo;
+                toggled => { root.edited(); }
+            }
+        }
+        Line { }
+        Row {
+            title: @tr("Зберігати аудіо");
+            note: @tr("Близько 230 МБ на годину. Без аудіо зберігається лише текст");
+            Toggle {
+                checked <=> root.keep-audio;
+                toggled => { root.edited(); }
+            }
+        }
+        Line { }
+        Row {
+            title: @tr("Видаляти записи разом із програмою");
+            note: @tr("Інакше після видалення Movo вони лишаються на комп'ютері");
+            Toggle {
+                checked <=> root.delete-on-uninstall;
+                toggled => { root.edited(); }
+            }
+        }
+    }
+    if root.tab == 1: Card {
+        Row {
+            title: @tr("Розрізняти співрозмовників");
+            note: @tr("Мовець 1, Мовець 2… у кожній розмові окремо");
+            Toggle {
+                checked <=> root.speakers;
+                toggled => { root.edited(); }
+            }
+        }
+        Line { }
+        Row {
+            title: @tr("Мови розмов");
+            note: @tr("Для вбудованої моделі. Інші моделі розпізнають свої мови");
+            Choice {
+                width: 230px;
+                model: root.langs;
+                current-index <=> root.lang;
+                selected => { root.edited(); }
+            }
+        }
+        Line { }
+        Row {
+            title: @tr("Показувати текст під час запису");
+            note: @tr("Навантажує комп'ютер під час дзвінка. Текст однаково з'явиться після запису");
+            Toggle {
+                checked <=> root.live-text;
+                toggled => { root.edited(); }
+            }
+        }
+    }
+}

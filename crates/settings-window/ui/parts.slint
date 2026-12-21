@@ -122,3 +122,37 @@ export component Half inherits VerticalLayout {
     alignment: start;
     spacing: 10px;
 }
+
+// one setting: title and an optional note on the left, its control on the right
+export component Row inherits Rectangle {
+    in property <string> title;
+    in property <string> note;
+    in property <bool> enabled: true;
+    min-height: 52px;
+    opacity: enabled ? 1 : 0.45;
+    animate opacity { duration: 150ms; }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 12px;
+        cross-axis-alignment: center;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                color: Palette.foreground;
+                wrap: word-wrap;
+            }
+            if root.note != "": Text {
+                text: root.note;
+                color: Palette.foreground.with-alpha(0.65);
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+        @children
+    }
+}
