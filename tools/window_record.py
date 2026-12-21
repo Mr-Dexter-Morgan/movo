@@ -1,6 +1,7 @@
 """Records a promo tour of the settings window as a PNG sequence: the real window, off screen, never active.
 
-python -X utf8 tools/window_record.py --out DIR [--tour settings|records|text|retry|update|whatsnew|promise|talk|swaps] [--lang uk|en] [--scale 2]
+python -X utf8 tools/window_record.py --out DIR [--tour settings|records|text|retry|update|whatsnew|promise|talk|swaps|
+    people|filter|compare|models|word|agents] [--lang uk|en] [--scale 2]
     [--exe target/release/examples/show.exe]
 
 Build first: cargo build --release -p settings-window --example show (tools/build-low.ps1 on a PC in use).
@@ -36,7 +37,8 @@ BORDER, TITLE = 8, 31  # the frame around the client area in the 100 % screensho
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--tour", default="settings", choices=["settings", "records", "text", "retry", "update", "whatsnew", "promise", "talk", "swaps"])
+    p.add_argument("--tour", default="settings", choices=["settings", "records", "text", "retry", "update", "whatsnew", "promise", "talk", "swaps",
+                                                               "people", "filter", "compare", "models", "word", "agents"])
     p.add_argument("--lang", default="uk", choices=["uk", "en"])
     p.add_argument("--scale", type=int, default=2)
     p.add_argument("--exe", type=Path, default=ROOT / "target" / "release" / "examples" / "show.exe")

@@ -264,6 +264,8 @@ fn quiet_hooks() -> Hooks {
 fn show_models(percent: Option<f32>) {
     use settings_window::{ModelInfo, ModelState};
     use texts::tr;
+    let en = texts::current() == texts::Lang::En;
+    let mb = |n: u32| format!("{n} {}", if en { "MB" } else { "МБ" });
     let parakeet_state = match percent {
         None => ModelState::Missing,
         Some(p) if p < 100.0 => ModelState::Downloading,
@@ -275,12 +277,12 @@ fn show_models(percent: Option<f32>) {
                 id: "tinyasr".into(),
                 name: "tinyasr".into(),
                 about: tr("Диктування й записи розмов").into(),
-                languages: "Українська, англійська й російська".into(),
-                size: "37 МБ".into(),
+                languages: if en { "Ukrainian, English and Russian" } else { "Українська, англійська й російська" }.into(),
+                size: mb(37),
                 memory: texts::trf("{} МБ, для записів від {} МБ", &[&100, &400]),
                 license: "GPL-3.0".into(),
                 license_url: "https://github.com/dkaraush/tinyasr/blob/main/LICENSE".into(),
-                credits: vec!["Автор: dkaraush".into()],
+                credits: vec![if en { "Author: dkaraush" } else { "Автор: dkaraush" }.into()],
                 state: ModelState::BuiltIn,
                 percent: 0.0,
                 problem: String::new(),
@@ -291,8 +293,8 @@ fn show_models(percent: Option<f32>) {
                 id: "parakeet-uk".into(),
                 name: "Parakeet UK".into(),
                 about: tr("Текст записів розмов").into(),
-                languages: "Українська".into(),
-                size: "640 МБ".into(),
+                languages: if en { "Ukrainian" } else { "Українська" }.into(),
+                size: mb(640),
                 memory: texts::trf("{}–{} ГБ", &[&1, &2]),
                 license: "CC BY 4.0".into(),
                 license_url: "https://creativecommons.org/licenses/by/4.0/".into(),
@@ -310,7 +312,7 @@ fn show_models(percent: Option<f32>) {
                 records: true,
             },
         ],
-        if percent == Some(100.0) { "677 МБ" } else { "37 МБ" },
+        &mb(if percent == Some(100.0) { 677 } else { 37 }),
     );
 }
 
@@ -1901,6 +1903,65 @@ mod tour {
         pub const TYPE: (u32, u32) = (10, 2);
     }
 
+    /// Люди: a new person, their name typed, a category given.
+    mod people {
+        pub const LENGTH: u32 = 130;
+        pub const PATH: &[(u32, f32, f32)] = &[(0, 640.0, 250.0), (4, 640.0, 250.0), (22, 899.0, 25.0), (30, 899.0, 25.0), (68, 502.0, 146.0), (LENGTH, 502.0, 146.0)];
+        pub const PRESSES: &[(u32, bool)] = &[(24, true), (26, false), (74, true), (76, false)];
+        pub const ADDED: u32 = 27;
+        pub const TYPE: (u32, u32) = (33, 3);
+        pub const NAMED: u32 = 54;
+        pub const PUT: u32 = 77;
+    }
+
+    /// The records of one person: chosen in the list «Усі люди», which closes then.
+    mod filter {
+        pub const LENGTH: u32 = 130;
+        pub const PATH: &[(u32, f32, f32)] = &[(0, 560.0, 260.0), (4, 560.0, 260.0), (22, 374.0, 105.0), (32, 374.0, 105.0), (54, 370.0, 240.0), (70, 370.0, 240.0), (94, 330.0, 200.0), (LENGTH, 330.0, 200.0)];
+        pub const PRESSES: &[(u32, bool)] = &[(24, true), (26, false), (58, true), (60, false)];
+        pub const CLOSE: u32 = 74;
+    }
+
+    /// A record processed again: its progress, then both texts, one line kept as it was, the choice saved.
+    mod compare {
+        pub const LENGTH: u32 = 150;
+        pub const PATH: &[(u32, f32, f32)] = &[(0, 700.0, 330.0), (36, 700.0, 330.0), (64, 562.0, 449.0), (78, 562.0, 449.0), (104, 868.0, 562.0), (LENGTH, 868.0, 562.0)];
+        pub const PRESSES: &[(u32, bool)] = &[(68, true), (70, false), (112, true), (114, false)];
+        pub const DONE: u32 = 30;
+        pub const SAVED: u32 = 115;
+    }
+
+    /// Моделі: Parakeet UK downloaded (faster than in life) and used for the recordings.
+    mod models {
+        pub const LENGTH: u32 = 130;
+        pub const PATH: &[(u32, f32, f32)] = &[(0, 640.0, 420.0), (2, 640.0, 420.0), (18, 480.0, 340.0), (74, 480.0, 340.0), (84, 500.0, 340.0), (LENGTH, 500.0, 340.0)];
+        pub const PRESSES: &[(u32, bool)] = &[(20, true), (22, false), (90, true), (92, false)];
+        /// Downloading from, until.
+        pub const LOAD: (u32, u32) = (23, 72);
+        pub const USED: u32 = 93;
+    }
+
+    /// A word heard wrong: the line's pencil, the word, how to write it; «Заміни» opens with it.
+    mod word {
+        pub const LENGTH: u32 = 170;
+        pub const PATH: &[(u32, f32, f32)] = &[(0, 700.0, 330.0), (4, 700.0, 330.0), (24, 922.0, 225.0), (32, 922.0, 225.0), (50, 681.0, 243.0), (92, 681.0, 243.0), (110, 600.0, 339.0), (LENGTH, 600.0, 339.0)];
+        pub const PRESSES: &[(u32, bool)] = &[(26, true), (28, false), (54, true), (56, false), (112, true), (114, false)];
+        pub const TYPE: (u32, u32) = (64, 3);
+        pub const ADDED: u32 = 88;
+        /// Another replaced word joins the phrase to check.
+        pub const MORE: (u32, u32) = (117, 2);
+    }
+
+    /// Агенти: access switched on, a category to read, one person's talks to read and name.
+    mod agents {
+        pub const LENGTH: u32 = 140;
+        pub const PATH: &[(u32, f32, f32)] = &[(0, 700.0, 170.0), (2, 700.0, 170.0), (18, 898.0, 81.0), (26, 898.0, 81.0), (44, 773.0, 192.0), (62, 773.0, 192.0), (88, 859.0, 370.0), (LENGTH, 859.0, 370.0)];
+        pub const PRESSES: &[(u32, bool)] = &[(20, true), (22, false), (48, true), (50, false), (92, true), (94, false)];
+        pub const ON: u32 = 22;
+        pub const READ: u32 = 50;
+        pub const NAME: u32 = 94;
+    }
+
     /// The version the promo updates from, and to.
     const FROM: &str = "1.2.4";
     const TO: &str = "1.2.6";
@@ -2005,6 +2066,263 @@ mod tour {
         settings_window::show_swaps();
         let phrase = if en { "The site is on versell" } else { "Сайт уже на верцель" };
         Script { length: LENGTH, path: PATH, presses: PRESSES, whatsnew: false, at: Box::new(move |f| type_at(f, TYPE, phrase)) }
+    }
+
+    fn english() -> bool {
+        texts::current() == texts::Lang::En
+    }
+
+    /// The people of the later tours, by name; ids 6 and 4 are those of the talk.
+    fn book() -> settings_window::Contacts {
+        let names = if english() { ["Alex", "Emma", "James", "Anna"] } else { ["Андрій", "Олена", "Сергій", "Мама"] };
+        let person = |(id, category): (u32, u32), name: &str| settings_window::Contact { id, name: name.into(), categories: vec![category] };
+        settings_window::Contacts {
+            categories: vec![(1, texts::tr("Робота").into()), (2, texts::tr("Дім").into())],
+            people: [(5, 1), (6, 1), (4, 1), (7, 2)].into_iter().zip(names).map(|(id, name)| person(id, name)).collect(),
+        }
+    }
+
+    fn people_script() -> Script {
+        use people::*;
+        let name = if english() { "Olivia" } else { "Ірина" };
+        settings_window::people(book());
+        settings_window::show_people();
+        let with = |name: &str, categories: &[u32]| {
+            let mut b = book();
+            b.people.push(settings_window::Contact { id: 8, name: name.into(), categories: categories.into() });
+            settings_window::people(b);
+        };
+        Script {
+            length: LENGTH,
+            path: PATH,
+            presses: PRESSES,
+            whatsnew: false,
+            at: Box::new(move |f| {
+                type_at(f, TYPE, name);
+                match f {
+                    ADDED => with(texts::tr("Нова людина"), &[]),
+                    NAMED => {
+                        super::keys(&[&super::key(Key::Return)]);
+                        with(name, &[]);
+                    }
+                    PUT => with(name, &[1]),
+                    _ => {}
+                }
+            }),
+        }
+    }
+
+    /// Finished records with their people and categories, the talk first.
+    fn show_library() {
+        use settings_window::{RecordPhase, Row, RowState};
+        use texts::{tr, trf};
+        let row = |key: &str, when: String, title: &str, min: u32, people: &[u32], category: u32| Row {
+            key: key.into(),
+            when,
+            title: title.into(),
+            meta: trf("{} хв", &[&min]),
+            state: RowState::Done,
+            retry: false,
+            percent: None,
+            people: people.into(),
+            categories: vec![category],
+        };
+        let day = |n: u32| format!("{n} {}", tr("грудня"));
+        settings_window::records(
+            &[
+                row(NEWEST, trf("Сьогодні, {}", &[&"14:05"]), "Telegram", 2, &[6, 4], 1),
+                row("2026-12-06_16-30-00", trf("Вчора, {}", &[&"16:30"]), "Zoom", 48, &[5, 4], 1),
+                row("2026-12-05_18-10-00", day(5), "Telegram", 16, &[7], 2),
+                row("2026-12-04_10-00-00", day(4), "Teams", 32, &[5, 6], 1),
+                row("2026-12-03_12-00-00", day(3), "Zoom", 25, &[4], 1),
+            ],
+            RecordPhase::Idle,
+        );
+    }
+
+    fn filter_script() -> Script {
+        use filter::*;
+        show_library();
+        settings_window::with_window(|ui| ui.set_page(0));
+        settings_window::record_page(Some(talk()));
+        settings_window::people(book());
+        Script {
+            length: LENGTH,
+            path: PATH,
+            presses: PRESSES,
+            whatsnew: false,
+            at: Box::new(|f| {
+                if f == CLOSE {
+                    super::keys(&[&super::key(Key::Escape)]);
+                }
+            }),
+        }
+    }
+
+    /// The talk with the text of another pass beside its own.
+    fn compared() -> settings_window::RecordView {
+        use settings_window::LineChange as L;
+        use settings_window::Mark::{self, Added, Removed, Same};
+        let mut v = talk();
+        let line = |i: usize, change: L, before: Option<usize>, parts: &[(Mark, &str)]| {
+            let l = &v.lines[i];
+            settings_window::CompareLine {
+                time: l.time.clone(),
+                start: l.start,
+                end: l.end,
+                who: l.who.clone(),
+                color: l.color,
+                before: before.map(|b| (v.lines[b].who.clone(), v.lines[b].color)),
+                change,
+                parts: if parts.is_empty() { vec![(if change == L::Removed { Removed } else { Same }, l.text.clone())] } else { parts.iter().map(|(m, t)| (*m, t.to_string())).collect() },
+            }
+        };
+        let edited: &[(Mark, &str)] = if english() {
+            &[(Same, "The build is done, and the"), (Removed, "installed"), (Added, "installer"), (Same, "was tested on two machines.")]
+        } else {
+            &[(Same, "Збірку закінчили, інсталятор"), (Removed, "перевірив"), (Added, "перевірили"), (Same, "на двох машинах.")]
+        };
+        let lines = vec![
+            line(0, L::Same, None, &[]),
+            line(1, L::Edited, None, edited),
+            line(2, L::Same, None, &[]),
+            line(3, L::Edited, Some(1), &[]),
+            line(4, L::Removed, None, &[]),
+            line(5, L::Same, None, &[]),
+            line(6, L::Same, None, &[]),
+        ];
+        v.compare = Some(settings_window::CompareView {
+            how: format!("{}: tinyasr → Parakeet UK", texts::tr("Модель")),
+            counts: [texts::trf("Виправлено: {}", &[&1]), texts::trf("інший мовець: {}", &[&1]), texts::trf("прибрано: {}", &[&1])].join(" · "),
+            lines,
+        });
+        v
+    }
+
+    fn compare_script() -> Script {
+        use compare::*;
+        use settings_window::{PassCard, RecordPhase, Row, RowState};
+        use texts::trf;
+        let at_percent = |percent: Option<u8>| {
+            let row = Row {
+                key: NEWEST.into(),
+                when: trf("Сьогодні, {}", &[&"14:05"]),
+                title: "Telegram".into(),
+                meta: trf("{} хв", &[&2]),
+                state: if percent.is_some() { RowState::Processing } else { RowState::Done },
+                retry: false,
+                percent,
+                people: vec![6, 4],
+                categories: vec![1],
+            };
+            settings_window::records(&[row], RecordPhase::Idle);
+            settings_window::pass_card(percent.map(|percent| PassCard { key: NEWEST.into(), title: "Telegram".into(), percent, left: trf("ще ≈ {} хв", &[&1]), waiting: 0 }));
+        };
+        let busy = || {
+            let mut v = talk();
+            (v.busy, v.stoppable, v.retry) = (true, true, false);
+            v
+        };
+        settings_window::with_window(|ui| ui.set_page(0));
+        settings_window::people(book());
+        settings_window::record_page(Some(busy()));
+        at_percent(Some(40));
+        Script {
+            length: LENGTH,
+            path: PATH,
+            presses: PRESSES,
+            whatsnew: false,
+            at: Box::new(move |f| {
+                if f < DONE {
+                    at_percent(Some((40 + f * 2) as u8));
+                }
+                if f == DONE {
+                    at_percent(None);
+                    settings_window::record_page(Some(compared()));
+                }
+                if f == SAVED {
+                    settings_window::record_page(Some(talk()));
+                }
+            }),
+        }
+    }
+
+    fn models_script() -> Script {
+        use models::*;
+        super::show_models(None);
+        settings_window::with_window(|ui| {
+            ui.set_page(7);
+            ui.set_model_open("parakeet-uk".into());
+        });
+        Script {
+            length: LENGTH,
+            path: PATH,
+            presses: PRESSES,
+            whatsnew: false,
+            at: Box::new(|f| {
+                if (LOAD.0..=LOAD.1).contains(&f) {
+                    super::show_models(Some(100.0 * (f - LOAD.0) as f32 / (LOAD.1 - LOAD.0) as f32));
+                }
+                if f == USED {
+                    settings_window::with_window(|ui| ui.set_records_model("parakeet-uk".into()));
+                }
+            }),
+        }
+    }
+
+    fn word_script() -> Script {
+        use word::*;
+        use texts::swap::{Replacements, Swap};
+        let mut v = talk();
+        v.lines[1].text = if english() { "The build is done, the site is on versell." } else { "Збірку закінчили, сайт уже на верцель." }.into();
+        show_rows_with(2);
+        settings_window::with_window(|ui| ui.set_page(0));
+        settings_window::record_page(Some(v));
+        let known = if english() { "pool request" } else { "пул реквест" };
+        settings_window::replacements(Ok(Replacements { list: vec![Swap { heard: vec![known.into()], write: "pull request".into() }], ..Default::default() }));
+        Script {
+            length: LENGTH,
+            path: PATH,
+            presses: PRESSES,
+            whatsnew: false,
+            at: Box::new(|f| {
+                type_at(f, TYPE, "Vercel");
+                type_at(f, MORE, if english() { " and pool request" } else { " і пул реквест" });
+                if f == ADDED {
+                    super::keys(&[&super::key(Key::Return)]);
+                }
+            }),
+        }
+    }
+
+    fn agents_script() -> Script {
+        use agents::*;
+        use settings_window::{AgentsView, Allowed};
+        show_library();
+        settings_window::people(book());
+        let show = |on: bool, read: bool, name: bool| {
+            settings_window::agents(AgentsView {
+                on,
+                categories: if read { vec![(1, Allowed::Read)] } else { vec![] },
+                people: if name { vec![(6, Allowed::Name)] } else { vec![] },
+                can_connect: true,
+                ..Default::default()
+            });
+        };
+        show(false, false, false);
+        settings_window::show_agents();
+        Script {
+            length: LENGTH,
+            path: PATH,
+            presses: PRESSES,
+            whatsnew: false,
+            at: Box::new(move |f| match f {
+                ON => show(true, false, false),
+                READ => show(true, true, false),
+                NAME => show(true, true, true),
+                _ => {}
+            }),
+        }
     }
 
     fn text_script() -> Script {
@@ -2241,7 +2559,8 @@ mod tour {
         }
     }
 
-    /// `name`: "settings" (default), "records", "text", "retry", "update", "whatsnew", "promise", "talk" or "swaps".
+    /// `name`: "settings" (default), "records", "text", "retry", "update", "whatsnew", "promise", "talk", "swaps",
+    /// "people", "filter", "compare", "models", "word" or "agents".
     pub fn record(dir: PathBuf, name: &str) {
         std::fs::create_dir_all(&dir).unwrap();
         let script = match name {
@@ -2253,6 +2572,12 @@ mod tour {
             "promise" => promise_script(),
             "talk" => talk_script(),
             "swaps" => swaps_script(),
+            "people" => people_script(),
+            "filter" => filter_script(),
+            "compare" => compare_script(),
+            "models" => models_script(),
+            "word" => word_script(),
+            "agents" => agents_script(),
             _ => settings_script(),
         };
         // written on another thread: a slow disk never holds the frame timer
