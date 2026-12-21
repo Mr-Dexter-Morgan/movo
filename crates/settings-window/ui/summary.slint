@@ -1,0 +1,234 @@
+// The summary of a record: the tab beside its text. The values and the answers go through the global `Summary`, filled by
+// crates/settings-window/src/summary.rs.
+
+import { Palette, ScrollView } from "std-widgets.slint";
+import { Btn } from "controls.slint";
+
+export struct SummaryRow {
+    // 0 a heading, 1 a text, 2 a point
+    kind: int,
+    text: string,
+    // who and when
+    note: string,
+    time: string,
+    // its place in the record's lines, -1 none
+    line: int,
+}
+
+export global Summary {
+    // 0 no finished text yet, 1 none, 2 no model, 3 being made, 4 failed, 5 there
+    in property <int> state;
+    in property <[SummaryRow]> rows;
+    // what goes on, or why it failed
+    in property <string> status;
+    // -1: not known
+    in property <float> percent: -1;
+    // the record's text changed after it was made
+    in property <bool> outdated;
+    // the summary shows, not the text; the same for every record until the user picks the other
+    in-out property <bool> open;
+    callback make();
+    callback stop();
+}
+
+export component SummaryTabs inherits HorizontalLayout {
+    alignment: start;
+    Btn {
+        small: true;
+        joined: 1;
+        text: @tr("Текст");
+        primary: !Summary.open;
+        clicked => { Summary.open = false; }
+    }
+    Btn {
+        small: true;
+        joined: 2;
+        text: Summary.state != 3 ? @tr("Підсумок") : Summary.percent >= 0 ? @tr("Підсумок · {} %", Math.round(Summary.percent)) : @tr("Підсумок…");
+        primary: Summary.open;
+        clicked => { Summary.open = true; }
+    }
+}
+
+component Progress inherits Rectangle {
+    in property <float> percent;
+    property <float> pass: Math.mod(animation-tick() / 1.4s, 1);
+    height: 4px;
+    border-radius: 2px;
+    clip: true;
+    background: Palette.foreground.with-alpha(0.12);
+    if root.percent >= 0: Rectangle {
+        x: 0px;
+        width: parent.width * clamp(root.percent / 100, 0, 1);
+        border-radius: 2px;
+        background: Palette.accent-background;
+        animate width { duration: 250ms; easing: ease-out; }
+    }
+    if root.percent < 0: Rectangle {
+        x: -self.width + (parent.width + self.width) * root.pass;
+        width: parent.width * 0.3;
+        border-radius: 2px;
+        background: Palette.accent-background;
+    }
+}
+
+component SummaryItem inherits Rectangle {
+    in property <SummaryRow> item;
+    in property <length> gutter;
+    callback go();
+    property <bool> links: root.item.kind == 2 && root.item.line >= 0;
+    property <bool> here;
+    init => { root.here = true; }
+    opacity: root.here ? 1 : 0;
+    animate opacity { duration: 250ms; easing: ease-out; }
+    background: root.links && touch.has-hover ? Palette.foreground.with-alpha(0.05) : transparent;
+    animate background { duration: 120ms; }
+    accessible-role: list-item;
+    accessible-label: root.item.text;
+    accessible-action-default => {
+        if root.links {
+            root.go();
+        }
+    }
+    touch := TouchArea {
+        enabled: root.links;
+        mouse-cursor: root.links ? pointer : default;
+        clicked => { root.go(); }
+    }
+    HorizontalLayout {
+        padding-left: 14px + root.gutter;
+        padding-right: 14px + root.gutter;
+        padding-top: root.item.kind == 0 ? 12px : root.item.kind == 1 ? 2px : 6px;
+        padding-bottom: root.item.kind == 0 ? 2px : 6px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: root.item.text;
+                wrap: word-wrap;
+                font-weight: root.item.kind == 0 ? 600 : 400;
+            }
+            if root.item.note != "": Text {
+                text: root.item.note;
+                wrap: word-wrap;
+                font-size: 12px;
+                color: Palette.foreground.with-alpha(0.65);
+            }
+        }
+        if root.item.time != "": Text {
+            text: root.item.time;
+            font-size: 12px;
+            color: Palette.foreground.with-alpha(0.65);
+        }
+    }
+}
+
+component Offer inherits VerticalLayout {
+    in property <string> text;
+    in property <string> button;
+    callback clicked();
+    alignment: center;
+    padding: 24px;
+    spacing: 14px;
+    Text {
+        text: root.text;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        color: Palette.foreground.with-alpha(0.75);
+    }
+    HorizontalLayout {
+        alignment: center;
+        Btn {
+            primary: true;
+            text: root.button;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+component SummaryNote inherits VerticalLayout {
+    in property <length> gutter;
+    padding-left: 14px + root.gutter;
+    padding-right: 14px + root.gutter;
+    padding-top: 14px;
+    Text {
+        text: @tr("Підсумок міг щось пропустити чи переплутати. Натисніть пункт, щоб побачити його місце в розмові.");
+        wrap: word-wrap;
+        font-size: 12px;
+        color: Palette.foreground.with-alpha(0.65);
+    }
+}
+
+export component SummaryPane inherits VerticalLayout {
+    callback go(int);
+    callback models();
+    property <bool> told: Summary.state == 3 || Summary.state == 4 || Summary.outdated;
+    // what goes on or went wrong, over the points
+    Rectangle {
+        height: root.told ? told.preferred-height : 0;
+        opacity: root.told ? 1 : 0;
+        clip: true;
+        animate height, opacity { duration: 200ms; easing: ease-out; }
+        told := VerticalLayout {
+            y: 0;
+            height: self.preferred-height;
+            padding: 14px;
+            padding-bottom: 6px;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    horizontal-stretch: 1;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                    text: Summary.outdated ? @tr("Текст розмови змінився після цього підсумку.") : Summary.status;
+                    accessible-role: text;
+                    accessible-label: self.text;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Btn {
+                        small: true;
+                        text: Summary.outdated ? @tr("Оновити") : Summary.state == 4 ? @tr("Спробувати ще раз") : @tr("Скасувати");
+                        clicked => {
+                            if Summary.state == 3 {
+                                Summary.stop();
+                            } else {
+                                Summary.make();
+                            }
+                        }
+                    }
+                }
+            }
+            if Summary.state == 3: Progress { percent: Summary.percent; }
+        }
+    }
+    if Summary.state == 1: Offer {
+        vertical-stretch: 1;
+        text: @tr("Movo виділить головне, рішення й завдання з цієї розмови.");
+        button: @tr("Зробити підсумок");
+        clicked => { Summary.make(); }
+    }
+    if Summary.state == 2: Offer {
+        vertical-stretch: 1;
+        text: @tr("Щоб робити підсумки, потрібна модель. Її завантажують один раз, вона працює на вашому комп’ютері.");
+        button: @tr("Вибрати модель");
+        clicked => { root.models(); }
+    }
+    if Summary.state >= 3: scroll := ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            alignment: start;
+            padding-top: 4px;
+            padding-bottom: 12px;
+            for r in Summary.rows: SummaryItem {
+                item: r;
+                gutter: max(0px, (scroll.width - 980px) / 2);
+                go => { root.go(r.line); }
+            }
+            if Summary.state == 5: SummaryNote {
+                gutter: max(0px, (scroll.width - 980px) / 2);
+            }
+        }
+    }
+}

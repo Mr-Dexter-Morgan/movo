@@ -10,7 +10,8 @@ import { RecordPlayer, RecordLine, TrackPart, Voices } from "record-player.slint
 import { RecordCompare, CompareRow } from "record-compare.slint";
 import { Swaps, SwapRow, SwapsPage, WordSwap } from "swaps.slint";
 import { RecordSettings } from "record-settings.slint";
-export { RecordLine, TrackPart, CompareRow, People, Agents, AgentRule, AgentRecord, Swaps, SwapRow }
+import { Summary, SummaryRow, SummaryTabs, SummaryPane } from "summary.slint";
+export { RecordLine, TrackPart, CompareRow, People, Agents, AgentRule, AgentRecord, Swaps, SwapRow, Summary, SummaryRow }
 export { WhatsNewWindow, WhatsNewVersion } from "whatsnew.slint";
 
 // a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed, 4 stopped, 5 waiting for its
@@ -942,6 +943,7 @@ export component SettingsWindow inherits Window {
     }
     changed record-key => {
         root.fixing = -1;
+        root.record-mark = -1;
         root.gliding = false;
         root.playback-away = false;
     }
@@ -976,6 +978,16 @@ export component SettingsWindow inherits Window {
     in property <[RecordDetail]> record-details;
     // the text of another pass waits: the page compares it with the record's
     in property <bool> comparing;
+    // the open record's summary shows in place of its text
+    out property <bool> summing: Summary.open && Summary.state > 0 && !root.comparing;
+    // the line a point of the summary led to (-1 none)
+    in-out property <int> record-mark: -1;
+    public function summary-go(line: int) {
+        Summary.open = false;
+        root.playback-away = true;
+        root.record-mark = line;
+        root.record-show-hit();
+    }
     in property <[CompareRow]> compare-rows;
     in property <string> compare-how;
     in property <string> compare-counts;
@@ -1052,6 +1064,7 @@ export component SettingsWindow inherits Window {
     }
     function record-step-hit(by: int) {
         if root.record-hits.length > 0 {
+            root.record-mark = -1;
             root.record-hit-at = Math.mod(root.record-hit-at + by, root.record-hits.length);
             root.record-show-hit();
         }
@@ -1804,10 +1817,24 @@ export component SettingsWindow inherits Window {
                                             }
                                             Rectangle {
                                                 vertical-stretch: 1;
+                                                // the tabs are over the text once there is something to choose
+                                                property <bool> tabbed: Summary.state > 0 && !root.comparing;
+                                                property <length> under-tabs: self.tabbed ? tabs.preferred-height + 9px : 0px;
+                                                animate under-tabs { duration: 180ms; easing: ease-out; }
+                                                tabs := SummaryTabs {
+                                                    x: 4px;
+                                                    y: 1px;
+                                                    width: self.preferred-width;
+                                                    height: self.preferred-height;
+                                                    opacity: parent.tabbed ? 1 : 0;
+                                                    visible: self.opacity > 0.01;
+                                                    animate opacity { duration: 180ms; easing: ease-out; }
+                                                }
                                                 Card {
+                                                    y: parent.under-tabs;
                                                     width: parent.width;
-                                                    height: parent.height;
-                                                    opacity: root.comparing ? 0 : 1;
+                                                    height: parent.height - parent.under-tabs;
+                                                    opacity: root.comparing || root.summing ? 0 : 1;
                                                     visible: self.opacity > 0.01;
                                                     animate opacity { duration: 200ms; easing: ease-out; }
                                                     if root.record-note != "": HorizontalLayout {
@@ -1898,7 +1925,7 @@ export component SettingsWindow inherits Window {
                                                                 for l[i] in root.record-lines: TranscriptLine {
                                                                     line: l;
                                                                     gutter: max(0px, (text-place.width - 980px) / 2);
-                                                                    current: root.record-hits.length > 0 && root.record-hits[root.record-hit-at] == i;
+                                                                    current: root.record-mark >= 0 ? root.record-mark == i : root.record-hits.length > 0 && root.record-hits[root.record-hit-at] == i;
                                                                     playable: root.playback-visible && l.start >= 0;
                                                                     last: self.playable && i == root.playback-line;
                                                                     speaking: self.last && root.playback-position < l.end;
@@ -1981,6 +2008,21 @@ export component SettingsWindow inherits Window {
                                                                 root.playback-step(by);
                                                             }
                                                             speed(index) => { root.playback-speed-selected(index); }
+                                                        }
+                                                    }
+                                                }
+                                                Card {
+                                                    y: parent.under-tabs;
+                                                    width: parent.width;
+                                                    height: parent.height - parent.under-tabs;
+                                                    opacity: root.summing ? 1 : 0;
+                                                    visible: self.opacity > 0.01;
+                                                    animate opacity { duration: 200ms; easing: ease-out; }
+                                                    SummaryPane {
+                                                        go(line) => { root.summary-go(line); }
+                                                        models => {
+                                                            root.record-finish-rename(true);
+                                                            root.page = 7;
                                                         }
                                                     }
                                                 }

@@ -28,6 +28,8 @@ mod records_ui;
 mod replacements;
 mod settings;
 mod settings_form;
+mod summaries;
+mod summary_ui;
 mod text_edges;
 mod tray;
 mod updates;

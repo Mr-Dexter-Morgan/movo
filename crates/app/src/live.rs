@@ -19,6 +19,8 @@ use crate::offers::{self, Offers};
 use crate::recording::{PassEnd, Phase, Records};
 use crate::records_search::Search;
 use crate::records_ui;
+use crate::summaries::{self, Summaries};
+use crate::summary_ui;
 use crate::agents_ui;
 use crate::people_ui;
 use crate::models_ui;
@@ -33,7 +35,7 @@ use input::{LearnEvent, LearnLine};
 use pill::{Pill, PillHandle};
 use texts::{tr, trf};
 use settings_window::whatsnew::WhatsNew;
-use settings_window::{AgentsAction, Choice, Form, Hooks, PeopleAction, PlaybackAction, RecordPhase, Update};
+use settings_window::{AgentsAction, Choice, Form, Hooks, PeopleAction, PlaybackAction, RecordPhase, SummaryAction, Update};
 
 enum Event {
     Input(Input, f64),
@@ -81,6 +83,10 @@ enum Event {
     RecordRetry(String, u32),
     /// (record key, whether another pass's text stays)
     RecordChoose(String, Choice),
+    /// asked on the tab of a record's summary (record key)
+    Summary(String, SummaryAction),
+    /// a summary began, ended or got further; a model came or went
+    SummaryProgress,
     /// a file chosen to import
     RecordImport(PathBuf),
     /// (record key, speaker key, name)
@@ -227,10 +233,13 @@ struct Live {
     cancel: Arc<AtomicBool>,
     recording: bool,
     records: Records,
+    summaries: Summaries,
     player: Player,
     /// who speaks in each record, for the agents' rules
     heard: std::cell::RefCell<agents_ui::Heard>,
     search: Search,
+    /// the record whose page was opened last
+    shown: Option<String>,
     /// what the records list is searched for now ("": nothing)
     query: String,
     /// where pastes that did not reach the target are logged
@@ -504,6 +513,19 @@ fn control(
             }
         }),
     )?;
+    let (summary_tx, models_tx) = (Mutex::new(tx.clone()), tx.clone());
+    let summaries = Summaries::start(
+        Settings::models_store(&dir),
+        Box::new(records.quiet()),
+        Arc::new(move || {
+            if let Ok(t) = summary_tx.lock() {
+                let _ = t.send(Event::SummaryProgress);
+            }
+        }),
+    )?;
+    models_ui::on_changed(move || {
+        let _ = models_tx.send(Event::SummaryProgress);
+    });
     let found_tx = Mutex::new(tx.clone());
     let search = Search::start(move |id, keys| {
         if let Ok(t) = found_tx.lock() {
@@ -553,7 +575,7 @@ fn control(
     let rules = Rules::of(&s);
     let first = s.trigger.is_empty();
     let mut c = Controller::new(
-        Live { s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, player: Player::default(), heard: Default::default(), search, query: String::new(), paste_log: dir.join(crate::paste_log::FILE), window_place: dir.join(WINDOW_PLACE) },
+        Live { s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, summaries, player: Player::default(), heard: Default::default(), search, shown: None, query: String::new(), paste_log: dir.join(crate::paste_log::FILE), window_place: dir.join(WINDOW_PLACE) },
         rules,
     );
     c.swaps = replacements::dictation(dir_of(&c.parts.window_place));
@@ -614,7 +636,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
     let (retitle, search, people, agents, swaps) = (tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone());
     let title_back = ask(Event::RecordTitleBack, &tx);
     let (same_seen, records_model) = (ask(Event::RecordSameSeen, &tx), ask(Event::RecordsModel, &tx));
-    let playback = tx.clone();
+    let (playback, summary) = (tx.clone(), tx.clone());
     let (check, notes, apply) = (tx.clone(), tx.clone(), tx.clone());
     let place = Some(c.parts.window_place.clone());
     let written = replacements::load(dir_of(&c.parts.window_place));
@@ -660,6 +682,9 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             }),
             record_choose: Box::new(move |key, choice| {
                 let _ = choose.send(Event::RecordChoose(key, choice));
+            }),
+            summary: Box::new(move |key, action| {
+                let _ = summary.send(Event::Summary(key, action));
             }),
             record_import: Box::new(move |file| {
                 let _ = import.send(Event::RecordImport(file));
@@ -728,6 +753,33 @@ fn book(root: &std::path::Path) -> records::Book {
     records::Book::load(root).unwrap_or_default()
 }
 
+/// The page of a record with its summary; put into the window by `show_page` on the UI thread.
+type Page = Option<(settings_window::RecordView, settings_window::SummaryView)>;
+
+fn page(c: &Controller<Live>, r: Option<&records::Record>, book: &records::Book) -> Page {
+    r.map(|r| (records_ui::page(r, records::today(), &c.parts.query, book), summary_view(c, r)))
+}
+
+fn summary_view(c: &Controller<Live>, r: &records::Record) -> settings_window::SummaryView {
+    let model = summaries::model(&Settings::models_store(dir_of(&c.parts.window_place))).is_some();
+    summary_ui::view(r, c.parts.summaries.stage(&r.dir), model)
+}
+
+fn show_page(p: Page) {
+    let (page, summary) = p.unzip();
+    settings_window::record_page(page);
+    if let Some(s) = summary {
+        settings_window::summary(s);
+    }
+}
+
+/// The summary of the open record as it is now, without the rest of its page.
+fn refresh_summary(c: &Controller<Live>) {
+    let Some(r) = c.parts.shown.as_ref().and_then(|key| records_ui::find(c.parts.records.root(), key)) else { return };
+    let view = summary_view(c, &r);
+    pill::on_ui(move || settings_window::summary(view));
+}
+
 /// The records list (and the open record's page) in the settings window, as they are now, with the card of the
 /// pass; returns the card shown. A search running is asked again: the records may have changed.
 fn refresh_records(c: &Controller<Live>) -> Option<settings_window::PassCard> {
@@ -752,6 +804,7 @@ fn refresh_records(c: &Controller<Live>) -> Option<settings_window::PassCard> {
     };
     // a pass holds its model: Моделі shows which one cannot be deleted now
     models_ui::refresh();
+    let open = page(c, c.parts.shown.as_ref().and_then(|key| list.iter().find(|r| records_ui::key(r) == *key)), &book);
     pill::on_ui(move || {
         if !searching {
             settings_window::records_found(None);
@@ -760,9 +813,11 @@ fn refresh_records(c: &Controller<Live>) -> Option<settings_window::PassCard> {
         settings_window::records(&rows, phase);
         settings_window::agents(agents);
         settings_window::pass_card(shown);
-        if let Some(key) = settings_window::shown_record() {
-            // a deleted record's page goes back to the list
-            settings_window::record_page(list.iter().find(|r| records_ui::key(r) == key).map(|r| records_ui::page(r, records::today(), &query, &book)));
+        // a deleted record's page goes back to the list; one opened meanwhile gets its own page
+        if let Some(key) = settings_window::shown_record()
+            && open.as_ref().is_none_or(|(p, _)| p.key == key)
+        {
+            show_page(open);
         }
     });
     card
@@ -774,8 +829,9 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
     match ev {
         Event::RecordOpen(key) => {
             c.parts.player.new_record(&key);
-            let view = records_ui::find(&root, &key).map(|r| records_ui::page(&r, records::today(), &c.parts.query, &book(&root)));
-            pill::on_ui(move || settings_window::record_page(view));
+            c.parts.shown = Some(key.clone());
+            let view = page(c, records_ui::find(&root, &key).as_ref(), &book(&root));
+            pill::on_ui(move || show_page(view));
         }
         Event::RecordPlayback(key, PlaybackAction::Leave) => {
             if c.parts.player.is_for(&key) {
@@ -892,7 +948,10 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
         Event::RecordDelete(key) => {
             c.parts.player.depart(&key);
             if let Some(r) = records_ui::find(&root, &key)
-                && let Err(e) = records::delete(&root, &r)
+                && let Err(e) = {
+                    c.parts.summaries.stop(&r.dir);
+                    records::delete(&root, &r)
+                }
             {
                 c.parts.tray.notice(tr("Не вдалося видалити запис"), &e, Some(OPEN));
             }
@@ -921,6 +980,15 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             }
             refresh_records(c);
         }
+        Event::Summary(key, action) => {
+            if let Some(r) = records_ui::find(&root, &key) {
+                match action {
+                    SummaryAction::Make => c.parts.summaries.add(r.dir, false),
+                    SummaryAction::Stop => c.parts.summaries.stop(&r.dir),
+                }
+            }
+            refresh_summary(c);
+        }
         Event::RecordChoose(key, choice) => {
             if c.parts.player.is_for(&key) {
                 c.parts.pause_playback();
@@ -945,8 +1013,10 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
                 c.parts.player.new_record("");
                 refresh_records(c);
                 // the new record's page, shown as being prepared until its pass ends
-                let view = records::open(&dir, std::time::SystemTime::now()).ok().map(|r| records_ui::page(&r, records::today(), &c.parts.query, &book(&root)));
-                pill::on_ui(move || settings_window::record_page(view));
+                let r = records::open(&dir, std::time::SystemTime::now()).ok();
+                c.parts.shown = r.as_ref().map(records_ui::key);
+                let view = page(c, r.as_ref(), &book(&root));
+                pill::on_ui(move || show_page(view));
             }
             Err(e) => {
                 let msg = trf("Не вдалося імпортувати «{}»: {}", &[&file.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()), &e]);
@@ -1035,7 +1105,7 @@ fn show_whatsnew(w: WhatsNew, phase: Option<Arc<Mutex<Phase>>>, tx: Option<Sende
 
 /// Nothing runs that a restart would break.
 fn free(c: &Controller<Live>) -> bool {
-    c.is_idle() && c.parts.records.phase() == Phase::Idle && !c.parts.records.passing()
+    c.is_idle() && c.parts.records.phase() == Phase::Idle && !c.parts.records.passing() && !c.parts.summaries.busy()
 }
 
 /// Has the update applied; true: the program must end now.
@@ -1172,6 +1242,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     _ => pass_card = refresh_records(c),
                 }
             }
+            Event::SummaryProgress => refresh_summary(c),
             Event::RecordSearch(query) => {
                 c.parts.query = query;
                 refresh_records(c);
@@ -1181,7 +1252,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     pill::on_ui(move || settings_window::records_found(Some(keys)));
                 }
             }
-            ev @ (Event::RecordOpen(_) | Event::RecordPlayback(..) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::RecordChoose(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..) | Event::People(_) | Event::Agents(_) | Event::Replacements(_) | Event::RecordTitleBack(_) | Event::RecordSameSeen(_) | Event::RecordsChanged) => {
+            ev @ (Event::RecordOpen(_) | Event::RecordPlayback(..) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::Summary(..) | Event::RecordChoose(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..) | Event::People(_) | Event::Agents(_) | Event::Replacements(_) | Event::RecordTitleBack(_) | Event::RecordSameSeen(_) | Event::RecordsChanged) => {
                 record_asked(c, ev, &tx);
             }
             Event::RecordFormat(i) => {

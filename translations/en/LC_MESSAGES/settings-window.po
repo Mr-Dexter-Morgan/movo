@@ -808,3 +808,36 @@ msgstr "Dictation"
 
 msgid "Програма"
 msgstr "App"
+
+msgid "Підсумок"
+msgstr "Summary"
+
+msgid "Підсумок · {} %"
+msgstr "Summary · {} %"
+
+msgid "Підсумок…"
+msgstr "Summary…"
+
+msgid "Текст розмови змінився після цього підсумку."
+msgstr "The text has changed since this summary was made."
+
+msgid "Оновити"
+msgstr "Update"
+
+msgid "Спробувати ще раз"
+msgstr "Try again"
+
+msgid "Movo виділить головне, рішення й завдання з цієї розмови."
+msgstr "Movo will pick out the main points, decisions and tasks of this conversation."
+
+msgid "Зробити підсумок"
+msgstr "Make a summary"
+
+msgid "Щоб робити підсумки, потрібна модель. Її завантажують один раз, вона працює на вашому комп’ютері."
+msgstr "Summaries need a model. You download it once, and it runs on your computer."
+
+msgid "Вибрати модель"
+msgstr "Choose a model"
+
+msgid "Підсумок міг щось пропустити чи переплутати. Натисніть пункт, щоб побачити його місце в розмові."
+msgstr "A summary can miss things or get them wrong. Click a point to see its place in the conversation."

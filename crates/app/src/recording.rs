@@ -357,6 +357,12 @@ impl Records {
         self.passes.now()
     }
 
+    /// Tells whether nothing is recorded or processed now, from any thread.
+    pub fn quiet(&self) -> impl Fn() -> bool + Send + use<> {
+        let (view, queued) = (self.view.clone(), self.passes.queued.clone());
+        move || view.lock().is_ok_and(|p| *p == Phase::Idle) && queued.lock().is_ok_and(|q| q.is_empty())
+    }
+
     /// The phase as the tray menu reads it.
     pub fn view(&self) -> Arc<Mutex<Phase>> {
         self.view.clone()

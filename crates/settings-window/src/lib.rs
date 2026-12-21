@@ -15,11 +15,13 @@ mod accent;
 mod compare;
 mod agents;
 mod people;
+mod summary;
 mod swaps;
 mod track;
 pub mod whatsnew;
 
 pub use agents::{AgentsAction, AgentsView, Allowed, agents, agents_copied};
+pub use summary::{SummaryAction, SummaryLine, SummaryState, SummaryView, summary};
 pub use swaps::replacements;
 pub use people::{Contact, Contacts, PeopleAction, people};
 
@@ -359,6 +361,8 @@ pub struct Hooks {
     pub record_retry: Box<dyn Fn(String, u32)>,
     /// (record key, what stays) of the two texts compared on its page: answer with `records` / `record_page`
     pub record_choose: Box<dyn Fn(String, Choice)>,
+    /// (record key, what is asked) on the summary's tab: answer with `summary`
+    pub summary: Box<dyn Fn(String, SummaryAction)>,
     /// an audio or video file chosen after Імпортувати: answer with `records` and the new record's `record_page`
     pub record_import: Box<dyn Fn(std::path::PathBuf)>,
     /// (record key, speaker key, new name trimmed; empty: back to the usual name): answer later, outside the call,
@@ -455,6 +459,7 @@ struct Open {
     people: people::State,
     agents: AgentsView,
     swaps: swaps::State,
+    summary: summary::State,
 }
 
 thread_local! {
@@ -703,6 +708,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     people::connect(&ui);
     agents::connect(&ui);
     swaps::connect(&ui);
+    summary::connect(&ui);
     ui.on_record_note_seen(|key| {
         with(|o| (o.hooks.record_note_seen)(key.into()));
     });
@@ -751,7 +757,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     when_made(&ui);
     let compare_rows: Rc<VecModel<CompareRow>> = Default::default();
     ui.set_compare_rows(compare_rows.clone().into());
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, picks: Default::default(), compare_rows, speakers, lines, rows: vec![], found: None, people: Default::default(), agents: Default::default(), swaps: Default::default() }));
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, picks: Default::default(), compare_rows, speakers, lines, rows: vec![], found: None, people: Default::default(), agents: Default::default(), swaps: Default::default(), summary: Default::default() }));
     people(Contacts::default());
     // a new window has no search: one typed in a window closed since no longer holds
     with(|o| (o.hooks.record_search)(String::new()));
@@ -1029,6 +1035,7 @@ pub fn record_page(view: Option<RecordView>) {
                 o.ui.set_playback_playing(false);
                 o.ui.set_playback_rate(0);
                 o.ui.set_playback_error("".into());
+                summary::leave(o);
             }
             o.ui.set_record_title(v.title.as_str().into());
             o.ui.set_record_title_by_agent(v.title_by_agent);
@@ -1104,6 +1111,9 @@ pub fn record_page(view: Option<RecordView>) {
             o.ui.set_record_found(v.found.as_str().into());
             o.ui.set_record_hits(ModelRc::new(VecModel::from(hits)));
             o.ui.set_record_hit_at(at);
+            if jump {
+                o.ui.global::<Summary>().set_open(false); // the match is in the text
+            }
             if same && o.ui.get_record_editing() != "title" && !o.speakers.iter().any(|s| s.key == o.ui.get_record_editing()) {
                 o.ui.set_record_editing("".into());
             }

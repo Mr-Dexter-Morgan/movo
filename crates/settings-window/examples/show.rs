@@ -26,7 +26,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use texts::swap::{Replacements, Swap};
-use settings_window::{Swaps, Agents, AgentsAction, AgentsView, Allowed, Contact, Contacts, Form, Hooks, People, PeopleAction};
+use settings_window::{Swaps, Summary, SummaryAction, SummaryLine, SummaryState, SummaryView, Agents, AgentsAction, AgentsView, Allowed, Contact, Contacts, Form, Hooks, People, PeopleAction};
 
 /// The program's changelog reader, for the «Що нового» tour.
 #[path = "../../app/src/changelog.rs"]
@@ -178,7 +178,7 @@ fn sample() -> Form {
 fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
-    let (playback, choose, people, form) = (asked.clone(), asked.clone(), asked.clone(), asked.clone());
+    let (sum, playback, choose, people, form) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (swaps, agents, back, seen, chosen) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (m1, m2, m3, m4, t1, s1) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
@@ -213,6 +213,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         record_stop: Box::new(move |k| r7.borrow_mut().push(format!("stop {k}"))),
         record_retry: Box::new(move |k, n| r8.borrow_mut().push(format!("retry {k} {n}"))),
         record_choose: Box::new(move |k, what| choose.borrow_mut().push(format!("choose {k} {what:?}"))),
+        summary: Box::new(move |k, a| sum.borrow_mut().push(format!("summary {k} {a:?}"))),
         record_delete_audio: Box::new(move |k| r9.borrow_mut().push(format!("delete audio {k}"))),
         model_download: Box::new(move |id| m1.borrow_mut().push(format!("download {id}"))),
         model_cancel: Box::new(move |id| m2.borrow_mut().push(format!("cancel {id}"))),
@@ -248,6 +249,7 @@ fn quiet_hooks() -> Hooks {
         record_retry: Box::new(|_, _| {}),
         record_import: Box::new(|_| {}),
         record_choose: Box::new(|_, _| {}),
+        summary: Box::new(|_, _| {}),
         record_delete_audio: Box::new(|_| {}),
         update_check: Box::new(|| {}),
         update_notes: Box::new(|| {}),
@@ -379,6 +381,28 @@ fn show_records_with(minutes: u32) {
 }
 
 /// The done sample record opened for the pictures: a short talk between named people, with the player.
+/// The first `points` points of that record's summary.
+fn summary_view(state: SummaryState, points: usize) -> SummaryView {
+    let en = texts::current() == texts::Lang::En;
+    let point = |uk: &str, e: &str, note: (&str, &str), line: usize| SummaryLine::Point {
+        text: if en { e } else { uk }.into(),
+        note: if en { note.1 } else { note.0 }.into(),
+        time: format!("00:00:{:02}", line * 5),
+        line: Some(line),
+    };
+    let head = |uk: &str, e: &str| SummaryLine::Heading(if en { e } else { uk }.into());
+    let lines = [
+        head("Головне", "Main points"),
+        SummaryLine::Text(if en { "What is left before the release on Thursday, and who does it." } else { "Обговорили, що лишилося до випуску в четвер, і розподілили роботу." }.into()),
+        head("Рішення", "Decisions"),
+        point("Випуск у четвер.", "The release is on Thursday.", ("", ""), 2),
+        head("Завдання", "Tasks"),
+        point("Підготувати тексти сторінки завантаження.", "Write the texts of the download page.", ("Сергій · до четверга", "James · before Thursday"), 3),
+        point("Зробити нові знімки екрана і надіслати їх Сергієві.", "Take new screenshots and send them to James.", ("Олена · завтра зранку", "Emma · tomorrow morning"), 6),
+    ];
+    SummaryView { key: OPENED.into(), state, lines: lines.into_iter().take(points).collect() }
+}
+
 fn show_talk() {
     settings_window::record_page(Some(talk_view()));
     settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position: 24.0, time: "00:00:24".into(), playing: true, speed: 0, error: String::new() });
@@ -1744,7 +1768,61 @@ fn main() {
                 settings_window::close();
             }
             123..=129 => whatsnew.step(i - 123, &ok),
-            130 => {
+            131 => {
+                settings_window::open(sample(), record_hooks(asked.clone()), false).unwrap();
+                size(960.0, 600.0);
+                asked.borrow_mut().clear();
+                show_records();
+                show_talk();
+                w(|ui| ui.set_page(0));
+                ok(w(|ui| ui.global::<Summary>().get_state() == 0 && !ui.get_summing()) == Some(true), "a record without its summary's state shows its text");
+                settings_window::summary(summary_view(SummaryState::None, 0));
+                w(|ui| ui.global::<Summary>().set_open(true));
+            }
+            132 => {
+                shot("record-summary-none");
+                ok(w(|ui| ui.get_summing()) == Some(true), "«Підсумок» takes the place of the text");
+                w(|ui| ui.global::<Summary>().invoke_make());
+                ok(asked.borrow().last().is_some_and(|a| *a == format!("summary {OPENED} {:?}", SummaryAction::Make)), "«Зробити підсумок» asks for the open record");
+                settings_window::summary(SummaryView { key: "another".into(), ..summary_view(SummaryState::Ready { outdated: false }, 7) });
+                ok(w(|ui| ui.global::<Summary>().get_state()) == Some(1), "the summary of another record is not shown");
+                settings_window::summary(summary_view(SummaryState::Working { text: texts::tr("Читаю розмову…").into(), percent: Some(45) }, 0));
+            }
+            133 => {
+                shot("record-summary-reading");
+                settings_window::summary(summary_view(SummaryState::Working { text: texts::tr("Пишу підсумок…").into(), percent: None }, 4));
+            }
+            134 => {
+                shot("record-summary-writing");
+                settings_window::summary(summary_view(SummaryState::Ready { outdated: false }, 7));
+            }
+            135 => {
+                shot("record-summary");
+                ok(w(|ui| ui.global::<Summary>().get_rows().row_count()) == Some(7), "every point is there");
+                w(|ui| ui.invoke_summary_go(12));
+            }
+            136 => {
+                shot("record-summary-place");
+                ok(w(|ui| !ui.get_summing() && ui.get_record_mark() == 12 && ui.get_record_scroll() < 0.0) == Some(true), "a point opens the text at its line");
+                w(|ui| ui.global::<Summary>().set_open(true));
+                settings_window::summary(summary_view(SummaryState::Ready { outdated: true }, 7));
+            }
+            137 => {
+                shot("record-summary-old");
+                settings_window::summary(summary_view(SummaryState::Failed(texts::trf("Замало вільної відеопам’яті: потрібно {} ГБ, вільно {} ГБ. Закрийте гру чи іншу важку програму.", &[&"3,5", &"1,2"])), 0));
+            }
+            138 => {
+                shot("record-summary-failed");
+                settings_window::summary(summary_view(SummaryState::NoModel, 0));
+            }
+            139 => {
+                shot("record-summary-no-model");
+                settings_window::record_page(Some(settings_window::RecordView { key: "next".into(), ..talk_view() }));
+                ok(w(|ui| ui.global::<Summary>().get_rows().row_count() == 0 && !ui.get_summing()) == Some(true), "another record shows nothing of the last one's summary");
+                w(|ui| ui.global::<Summary>().set_open(false));
+                settings_window::close();
+            }
+            141 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });

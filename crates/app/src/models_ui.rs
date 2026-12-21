@@ -65,7 +65,9 @@ fn decimal(x: f64) -> String {
 }
 
 fn about(m: &Model) -> String {
-    if m.does(Task::Dictation) && m.does(Task::Records) {
+    if m.does(Task::Summaries) {
+        tr("Підсумки записів розмов. Працює на відеокарті").into()
+    } else if m.does(Task::Dictation) && m.does(Task::Records) {
         tr("Диктування й записи розмов").into()
     } else if m.does(Task::Records) {
         tr("Текст записів розмов").into()
@@ -117,7 +119,6 @@ pub fn list() -> (Vec<ModelInfo>, String) {
     let problems = lock(problems());
     let rows = models
         .iter()
-        .filter(|m| !m.does(Task::Summaries)) // until a record's page can make one
         .map(|m| {
             let status = store().map_or(if m.built_in { Status::BuiltIn } else { Status::Missing { have: 0 } }, |s| s.status(m));
             let share = |done: u64| if m.disk_bytes == 0 { 0.0 } else { (done as f64 * 100.0 / m.disk_bytes as f64) as f32 };
@@ -132,9 +133,11 @@ pub fn list() -> (Vec<ModelInfo>, String) {
                 id: m.id.clone(),
                 name: m.name.clone(),
                 about: about(m),
-                languages: crate::settings_form::langs_label(&m.languages),
+                languages: if m.languages.is_empty() { tr("Багато мов, зокрема українська й англійська").into() } else { crate::settings_form::langs_label(&m.languages) },
                 size: size_label(m.disk_bytes),
-                memory: if let Some(long) = m.memory_long_mb {
+                memory: if m.video_mb > 0 {
+                    trf("{} ГБ відеопам’яті", &[&decimal(m.video_mb as f64 / 1024.0)])
+                } else if let Some(long) = m.memory_long_mb {
                     trf("{}–{} ГБ", &[&decimal(m.memory_mb as f64 / 1000.0), &decimal(long as f64 / 1000.0)])
                 } else if let Some(records) = m.memory_records_mb {
                     trf("{} МБ, для записів від {} МБ", &[&m.memory_mb, &records])
@@ -157,6 +160,20 @@ pub fn list() -> (Vec<ModelInfo>, String) {
     let built_in: u64 = models.iter().filter(|m| m.built_in).map(|m| m.disk_bytes).sum();
     let total = built_in + store().map_or(0, |s| s.used_bytes(models));
     (rows, size_label(total))
+}
+
+/// Called when a model came or went.
+static CHANGED: Mutex<Option<Box<dyn Fn() + Send>>> = Mutex::new(None);
+
+pub fn on_changed(f: impl Fn() + Send + 'static) {
+    *lock(&CHANGED) = Some(Box::new(f));
+}
+
+fn changed() {
+    if let Some(f) = lock(&CHANGED).as_ref() {
+        f();
+    }
+    refresh();
 }
 
 /// The window's list made again (from any thread).
@@ -207,7 +224,7 @@ pub fn start(id: &str) {
         {
             lock(problems()).insert(id.clone(), p);
         }
-        refresh();
+        changed();
     });
     if spawned.is_err() {
         lock(running()).remove(&again);
@@ -235,7 +252,7 @@ pub fn delete(id: &str) {
         Some(p) => lock(problems()).insert(id.to_string(), p),
         None => lock(problems()).remove(id),
     };
-    refresh();
+    changed();
 }
 
 #[cfg(test)]
@@ -260,6 +277,9 @@ mod tests {
         assert!(p.credits.iter().any(|c| c.contains("ihnatov-yuri")));
         let t = rows.iter().find(|r| r.id == "tinyasr").unwrap();
         assert_eq!((t.state, t.memory.as_str()), (ModelState::BuiltIn, "100 МБ, для записів від 400 МБ"));
+        let q = rows.iter().find(|r| r.id == "qwen3.5-4b").unwrap();
+        assert_eq!((q.records, q.memory.as_str(), q.size.as_str()), (false, "3,5 ГБ відеопам’яті", "2,6 ГБ"));
+        assert!(q.credits.iter().any(|c| c.contains("llama.cpp")));
         assert!(!total.is_empty());
     }
 }

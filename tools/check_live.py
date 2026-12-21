@@ -1,8 +1,8 @@
 """Walks through the built program as a person does: the window's buttons pressed, names typed, the player heard, an
 agent's commands given, calls noticed and recorded. What each step must do is read from the files and the sound.
 
-python -X utf8 tools/check_live.py [--app dist/movo-<version>] [--only records|broken|calls] [--shots <folder>]
-  [--aloud]
+python -X utf8 tools/check_live.py [--app dist/movo-<version>] [--only records|broken|calls|summary]
+  [--shots <folder>] [--models <store folder>] [--aloud]
 
 Start it on a desktop nobody sees (desktop-tools' run_hidden.ps1; run_checks.py does): the window is driven by posted
 messages at fixed places of its 960 × 600 layout, so a changed layout fails here and the places below are corrected.
@@ -18,6 +18,10 @@ calls: `fake_call` takes the microphone and plays: alone on the microphone it is
   recorded by the prompt's button and stopped after it ends; a recording started by hand before the sound stops with
   the call too. The real microphone is open meanwhile: what it heard is never printed and goes with the folder. A
   Movo running on this PC offers these calls as well. SKIP when another program is in a call.
+
+summary (only with --models, a store holding the downloaded model qwen3.5-4b; the video card is used for about a minute):
+  the summary of an invented talk is asked on its page, stopped, asked again and kept beside the record with its points
+  at lines of the text; the program killed leaves no model running; the real model file is only linked.
 
 Everything lives in a temporary folder with settings and records of its own, removed at the end, also on failure. The
 sounds go to the virtual cable (VB-CABLE, MOVO_PLAY_TO), where nobody hears them; without one the calls and the player
@@ -68,11 +72,15 @@ AGAIN, AGAIN_START = (725, 62), (706, 146)
 SECOND_CHANGE_OLD, SAVE_CHOSEN = (562, 353), (880, 562)
 FIRST_SPEAKER, ADD_PERSON = (505, 134), (570, 210)
 SEARCH = (300, 71)
-LINE_20S, PLAY, FORWARD_10, SPEED = (770, 344), (697, 560), (738, 560), (905, 560)
+LINE_20S, PLAY, FORWARD_10, SPEED = (770, 379), (697, 560), (738, 560), (905, 560)
 FIRST_PERSON, WORK_OF_PERSON = (300, 113), (501, 146)
 ACCESS, WORK_READ_NAME = (898, 81), (858, 192)
 ADD_SWAP = (884, 25)
 OFFER_YES = (262, 75)
+SUMMARY_TAB, MAKE_SUMMARY, STOP_SUMMARY = (532, 170), (697, 412), (890, 220)
+
+
+MODELS: Path | None = None
 
 
 class Movo:
@@ -174,13 +182,16 @@ class Movo:
     def check(self, ok: bool, name: str):
         check_app.check(bool(ok), name)
         if not ok and self.shots and (shot := self.picture()):
-            from rgba_to_png import png
-            w, h, bgra = shot
-            rgba = bytearray(bgra)
-            rgba[0::4], rgba[2::4] = bgra[2::4], bgra[0::4]
-            rgba[3::4] = b"\xff" * (w * h)
-            self.shots.mkdir(parents=True, exist_ok=True)
-            (self.shots / f"{len(check_app.fails)}.png").write_bytes(png(w, h, bytes(rgba)))
+            self.keep(shot, str(len(check_app.fails)))
+
+    def keep(self, shot: tuple[int, int, bytes], name: str):
+        from rgba_to_png import png
+        w, h, bgra = shot
+        rgba = bytearray(bgra)
+        rgba[0::4], rgba[2::4] = bgra[2::4], bgra[0::4]
+        rgba[3::4] = b"\xff" * (w * h)
+        self.shots.mkdir(parents=True, exist_ok=True)
+        (self.shots / f"{name}.png").write_bytes(png(w, h, bytes(rgba)))
 
     def cli(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run([str(self.home / "movo-cli.exe"), *args], env=self.env, capture_output=True, text=True,
@@ -417,13 +428,82 @@ def broken(m: Movo, _tmp: Path):
     m.quit()
 
 
+TALK = """# Запис
+
+`00:00:00` **Мовець 1:** Доброго ранку. Почнімо з випуску: коли віддаємо збірку?
+`00:00:06` **Мовець 2:** Вирішили, що в четвер. Встановлювач перевірено на двох комп'ютерах.
+`00:00:13` **Мовець 1:** Домовились, випуск у четвер. Хто напише тексти сторінки завантаження?
+`00:00:20` **Мовець 2:** Я напишу тексти до середи.
+`00:00:26` **Мовець 1:** Добре. А я завтра зранку зроблю нові знімки екрана і надішлю тобі.
+`00:00:34` **Мовець 2:** Ще не ясно, чи перекладаємо сторінку польською. Повернемося до цього наступного тижня.
+"""
+
+
+def servers(m: Movo) -> int:
+    """The model processes of this copy."""
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='llama-server.exe'\""
+                          f" | Where-Object ParentProcessId -eq {m.proc.pid} | ForEach-Object ProcessId"],
+                         capture_output=True, text=True, timeout=30).stdout
+    return len(out.split())
+
+
+def summary(m: Movo, _tmp: Path):
+    link = m.home / "models" / "qwen3.5-4b"
+    link.parent.mkdir(exist_ok=True)
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(MODELS / link.name)], check=True, capture_output=True)
+    try:
+        rec = m.records / "2026-12-19_10-00-00"
+        rec.mkdir()
+        (rec / "record.md").write_text(TALK, encoding="utf-8", newline="\n")
+        meta = {"version": 1, "started": "2026-12-19T08:00:00Z", "app": "Zoom", "source": "process", "duration_s": 40, "state": "done",
+                "speakers": 2, "names": {"speaker:2": "Олена"}}
+        (rec / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        made = rec / "summary.json"
+        m.start()
+        m.open()
+        m.click(FIRST_RECORD, SUMMARY_TAB, MAKE_SUMMARY)
+        m.check(until(lambda: servers(m), 20), "«Зробити підсумок» starts the model")
+        m.click(STOP_SUMMARY)
+        m.check(until(lambda: not servers(m), 10) and not made.exists(), "«Скасувати» ends it")
+        t = time.time()
+        m.click(MAKE_SUMMARY)
+        m.check(until(made.is_file, 90), f"asked again, it is made in {time.time() - t:.0f} s")
+        s = read(made)
+        starts = {0, 6, 13, 20, 26, 34}
+        points = [p for part in ("decisions", "tasks", "questions") for p in s.get(part, [])]
+        m.check(s.get("about") and s.get("decisions") and len(s.get("tasks", [])) >= 2, "with what it is about, decisions and both tasks")
+        m.check(points and all(p["at"] and set(p["at"]) <= starts for p in points), "each point leads to a line of the text")
+        m.check(until(lambda: not servers(m), 10), "the model leaves the video card once it is done")
+        if m.shots and (shot := m.picture()):
+            m.keep(shot, "summary")
+        old = made.read_bytes()
+        m.quit()
+        m.check(made.read_bytes() == old, "it stays after the program ends")
+        made.unlink()
+        m.start()
+        m.open()
+        m.click(FIRST_RECORD, SUMMARY_TAB, MAKE_SUMMARY)
+        until(lambda: servers(m), 20)
+        pid = m.proc.pid
+        m.proc.kill()
+        m.proc.wait(5)
+        m.check(until(lambda: not servers(m), 10), f"the program killed takes the model with it ({pid})")
+        m.proc = None
+    finally:
+        m.quit()
+        os.rmdir(link)  # the link, before the folder goes
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--app", type=Path, default=ROOT / "dist" / f"movo-{VERSION}")
-    p.add_argument("--only", choices=["records", "calls", "broken"])
+    p.add_argument("--only", choices=["records", "calls", "broken", "summary"])
+    p.add_argument("--models", type=Path)
     p.add_argument("--shots", type=Path)
     p.add_argument("--aloud", action="store_true")
     a = p.parse_args()
+    global MODELS
+    MODELS = a.models and a.models.resolve()
     if not (DIALOG / "them.wav").is_file():
         print("SKIP the walk through the program: samples/dialog/uk-d2 (private) is not in this clone")
         return
@@ -435,8 +515,10 @@ def main():
         os.environ["MOVO_PLAY_TO"] = SILENT
     outputs = subprocess.run([str(EXAMPLES / "hear.exe"), "--outputs"], capture_output=True, text=True, encoding="utf-8", timeout=20).stdout
     sound = a.aloud or SILENT in outputs
-    for name, part in (("records", records), ("broken", broken), ("calls", calls)):
-        if a.only in (None, name):
+    for name, part in (("records", records), ("broken", broken), ("calls", calls), ("summary", summary)):
+        if name == "summary" and not MODELS:
+            print("SKIP the summaries: no --models")
+        elif a.only in (None, name):
             tmp = Path(tempfile.mkdtemp(prefix="movo-live-check-"))
             m = Movo(a.app, tmp, a.shots, sound)
             try:
