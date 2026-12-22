@@ -314,12 +314,6 @@ msgstr "Fit the text to the field"
 msgid "Велика чи маленька літера, пробіли й крапка — як у тексті навколо курсора"
 msgstr "Capital or small letter, spaces and the period match the text around the cursor"
 
-msgid "Додатково"
-msgstr "More"
-
-msgid "— коли підлаштування вимкнено"
-msgstr "— when fitting is off"
-
 msgid "Перша літера"
 msgstr "First letter"
 

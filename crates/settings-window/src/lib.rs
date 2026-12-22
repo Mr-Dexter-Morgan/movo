@@ -1547,3 +1547,29 @@ pub fn with_window<R>(f: impl FnOnce(&SettingsWindow) -> R) -> Option<R> {
     let ui = OPEN.with(|o| o.borrow().as_ref().map(|o| o.ui.as_weak()))?.upgrade()?;
     Some(f(&ui))
 }
+
+#[cfg(test)]
+mod tests {
+    /// Lines of a window's source that make a row which hides text or settings behind an arrow or «Додатково».
+    fn fold_outs(slint: &str) -> Vec<&str> {
+        let arrow = |l: &str| l.contains("commands:") && l.contains("? \"M ") && l.contains(": \"M ");
+        let words = ["Додатково", "Докладніше", "Детальніше", "Показати більше", "Показати ще", "▸", "▾", "▶", "▼"];
+        slint.lines().filter(|l| arrow(l) || (l.contains('"') && words.iter().any(|w| l.contains(w)))).map(str::trim).collect()
+    }
+
+    #[test]
+    fn nothing_is_folded_away() {
+        assert_eq!(fold_outs("commands: root.open ? \"M 2 4 L 6 8\" : \"M 4 2 L 8 6\";").len(), 1);
+        assert_eq!(fold_outs("text: @tr(\"Додатково\");").len(), 1);
+        let mut seen = 0;
+        for krate in ["settings-window", "pill"] {
+            let ui = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(krate).join("ui");
+            for f in std::fs::read_dir(ui).unwrap().map(|f| f.unwrap().path()).filter(|f| f.extension().is_some_and(|e| e == "slint")) {
+                let found = std::fs::read_to_string(&f).unwrap();
+                assert_eq!(fold_outs(&found), Vec::<&str>::new(), "{}: show it, or drop it", f.display());
+                seen += 1;
+            }
+        }
+        assert!(seen > 5);
+    }
+}

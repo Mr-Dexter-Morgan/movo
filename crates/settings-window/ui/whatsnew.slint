@@ -24,52 +24,22 @@ component Group inherits Text {
     font-size: 12px;
 }
 
-// a version: its name and date, then its items; an older one opens and closes under a click on its name
+// a version: its name and date, then its items
 component VersionBlock inherits VerticalLayout {
     in property <WhatsNewVersion> v;
-    in property <bool> collapsible;
-    in-out property <bool> open: true;
     spacing: 6px;
-    Rectangle {
+    HorizontalLayout {
         height: 28px;
-        HorizontalLayout {
-            spacing: 8px;
-            if root.collapsible: Path {
-                width: 12px;
-                height: 12px;
-                y: (28px - 12px) / 2;
-                viewbox-width: 12;
-                viewbox-height: 12;
-                commands: root.open ? "M 2 4 L 6 8 L 10 4" : "M 4 2 L 8 6 L 4 10";
-                stroke: Palette.foreground.with-alpha(0.7);
-                stroke-width: 1.4px;
-                fill: transparent;
-            }
-            Text { text: root.v.name; font-size: 15px; font-weight: 600; color: Palette.foreground; vertical-alignment: center; }
-            if root.v.date != "": Text { text: root.v.date; color: Palette.foreground.with-alpha(0.6); vertical-alignment: center; }
-            Rectangle {}
-        }
-        if root.collapsible: TouchArea {
-            mouse-cursor: pointer;
-            clicked => { root.open = !root.open; }
-        }
+        spacing: 8px;
+        Text { text: root.v.name; font-size: 15px; font-weight: 600; color: Palette.foreground; vertical-alignment: center; }
+        if root.v.date != "": Text { text: root.v.date; color: Palette.foreground.with-alpha(0.6); vertical-alignment: center; }
+        Rectangle {}
     }
-    Rectangle {
-        clip: true;
-        height: root.open ? body.preferred-height : 0px;
-        animate height { duration: 200ms; easing: ease-out; }
-        body := VerticalLayout {
-            y: 0;
-            height: self.preferred-height;
-            spacing: 6px;
-            padding-left: root.collapsible ? 20px : 0px;
-            padding-bottom: 4px;
-            if root.v.new.length > 0: Group { text: @tr("Нове"); }
-            for t in root.v.new: Bullet { text: t; }
-            if root.v.fixed.length > 0: Group { text: @tr("Виправлено"); }
-            for t in root.v.fixed: Bullet { text: t; }
-        }
-    }
+    if root.v.new.length > 0: Group { text: @tr("Нове"); }
+    for t in root.v.new: Bullet { text: t; }
+    if root.v.fixed.length > 0: Group { text: @tr("Виправлено"); }
+    for t in root.v.fixed: Bullet { text: t; }
+    Rectangle { height: 4px; }
 }
 
 export component WhatsNewWindow inherits Window {
@@ -127,11 +97,7 @@ export component WhatsNewWindow inherits Window {
                 padding-right: 20px;
                 padding-bottom: 12px;
                 spacing: 10px;
-                for v[i] in root.versions: VersionBlock {
-                    v: v;
-                    collapsible: root.versions.length > 1;
-                    open: i == 0;
-                }
+                for v in root.versions: VersionBlock { v: v; }
             }
         }
         Rectangle {

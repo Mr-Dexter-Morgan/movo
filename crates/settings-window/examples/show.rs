@@ -861,9 +861,12 @@ fn main() {
         if (0..=4).contains(&i) {
             w(|ui| ui.set_page(i + 1));
         }
-        if i == 1 {
-            // the Текст section's picture shows the choices under Додатково too
-            w(|ui| ui.set_text_more(true));
+        if i == 0 {
+            // the Текст section's picture shows the fixed choices too; they have come by then
+            w(|ui| ui.set_fit_text(false));
+        }
+        if i == 2 {
+            w(|ui| ui.set_fit_text(true));
         }
         match i {
             1..=5 => shot(["button", "text", "microphone", "pill", "system"][i as usize - 1]),
