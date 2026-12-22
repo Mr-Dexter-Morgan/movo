@@ -440,6 +440,7 @@ fn offer_states(p: pill::PillHandle, look: pill::Look, dir: std::path::PathBuf) 
                 pr.check(a == 0x11, &format!("left out of screen capture (affinity {a})"));
                 let want = WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0 | WS_EX_LAYERED.0 | WS_EX_TOPMOST.0;
                 pr.check(ex & want == want, &format!("no-activate, tool, layered, topmost styles ({ex:#x})"));
+                pr.check(ex & WS_EX_APPWINDOW.0 == 0, "no button on the taskbar");
                 pr.check(ex & WS_EX_TRANSPARENT.0 != 0, "clicks pass through while the cursor is away from the buttons");
                 let (work, dpi) = shown_on.get();
                 let (x, y, w, hh) = offer::place(work, dpi, &look, None);
@@ -798,6 +799,7 @@ fn main() {
                     pr.check(a == 0x11, &format!("left out of screen capture (affinity {a})"));
                     let want = WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0 | WS_EX_LAYERED.0 | WS_EX_TOPMOST.0;
                     pr.check(ex & want == want, &format!("no-activate, tool, layered, topmost styles ({ex:#x})"));
+                    pr.check(ex & WS_EX_APPWINDOW.0 == 0, "no button on the taskbar");
                     let (px, py, ..) = pill::place(work, scale, &look);
                     pr.check((wr.left, wr.top) == (px, py), &format!("placed at {px},{py} on the cursor's screen (is {},{})", wr.left, wr.top));
                     let (w, hh) = (wr.right - wr.left, wr.bottom - wr.top);

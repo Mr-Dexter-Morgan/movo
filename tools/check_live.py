@@ -400,6 +400,8 @@ def calls(m: Movo, tmp: Path):
         m.click(OFFER_YES, window=card)
         started = until(lambda: set(m.records.iterdir()) - before and state() == "recording", 5)
         m.check(started, "«Записати» starts the recording")
+        shown = [h for h in m.windows("Window Class", "tinyasr-pill") + [card] if u.IsWindow(h)]
+        m.check(len(shown) == 2 and not any(u.GetWindowLongW(h, -20) & 0x40000 for h in shown), "neither the pill nor the prompt has a button on the taskbar")
         if not started:
             return
         over = c.when("over")
