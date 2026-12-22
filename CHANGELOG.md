@@ -1,5 +1,18 @@
 # What's new in Movo
 
+## 1.6.0
+
+### New
+- Movo makes summaries of recorded conversations: the main points, decisions, tasks and open questions. Click a point to see its place in the conversation. You can correct, add and delete points, and after making a summary again compare the old one with the new. The model for summaries (2.6 GB) is downloaded in «Models» and runs on your graphics card; it needs about 3.5 GB of free video memory. You can also choose a GGUF model file of your own.
+- Summaries can be made by themselves after a recording is processed: choose for which people and categories. Until you do, Movo makes them only when you ask.
+- Movo can add emoji that fit the mood to your dictation: after sentences or at the end of the text. Their model (289 MB) is downloaded in «Models», and you turn them on in «Text». The button in the indicator and the tray menu switch them off quickly. While emoji are on, Movo takes about 320 MB more memory.
+- Recordings, models and saved dictations can be kept in another folder or on another disk: «System» → «Where the data is kept». Movo moves them there itself and restarts.
+- Settings are saved as you change them; there is no «Save» button any more. The recording settings open right over the list of recordings.
+- The settings for the first letter, the end of the text and the space are in plain view when «Fit the text to the field» is off. The «What's new» window shows the text of every version at once.
+
+### Fixed
+- An extra icon no longer appears on the taskbar while recording.
+
 ## 1.5.0 — 2026-12-20
 
 ### New

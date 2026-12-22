@@ -59,6 +59,8 @@ Hold a mouse button or a key, speak, release: the text is pasted at the cursor, 
 - Conversation records: your microphone and the other side's sound apart, the text with times and who said what, copy or save as .md / .txt. Say who each speaker is once and choose them again in other conversations; sort people into categories such as work and home, and show only the recordings of the people and categories you choose. Audio and video files (MP3, M4A, WAV, FLAC, WMA, MP4…) can be imported the same way. A record can be processed again with the number of people in it, which splits the voices more accurately; the new text is shown beside the old one with the changes marked, and you keep either one or only the changes you want. With the audio kept, you can listen to a recording and follow its text. When a program (Telegram, Zoom, Teams, a browser…) starts a call, Movo offers to record it; the recording ends by itself when the call is over. Nothing is recorded without your click, and everything stays on your PC.
 - Replacements for words that keep coming out wrong, such as names and terms: in dictation and in recordings.
 - AI agents on your PC can find and read the recordings you open to them. Off until you turn it on; what an agent in the cloud reads goes to its server.
+- Summaries of recorded conversations: the main points, decisions, tasks and open questions, when you ask or by themselves for the people and categories you choose. The model (2.6 GB) is downloaded in the settings and runs on your graphics card.
+- Emoji by mood in dictation, after sentences or at the end of the text. Off until you download the model (289 MB) and turn them on.
 - A more accurate model for Ukrainian conversations, Parakeet UK, can be downloaded in the settings (640 MB). It runs on your PC too.
 - Interface in Ukrainian or English (as Windows, or your choice).
 - Small: about 80 MB of memory while idle, one program.
@@ -93,16 +95,16 @@ Open the tray menu, **Settings**.
 
 | Section | What you set |
 |---|---|
-| Recordings | recorded conversations and a search in them; offer to record when a program starts a call; tell the speakers apart; keep the audio; file format |
+| Recordings | recorded conversations, their summaries and a search in them; offer to record when a program starts a call; tell the speakers apart; keep the audio; file format |
 | People | the people from your recordings, their categories and the conversations with them |
 | Agents | which recordings AI agents may read or name: by category, or your conversations with one person; off until you turn it on. An agent is connected with a text pasted into its chat or through MCP |
 | Button | the dictation button; whether Esc cancels a recording |
-| Text | dictation language(s), space after the text, paragraphs for long texts, quiet voice |
+| Text | dictation language(s), emoji, fitting to the field, first letter, end of the text, space after it, paragraphs for long texts, quiet voice |
 | Replacements | words Movo keeps getting wrong and how to write them; in dictation, in recordings or both |
 | Microphone | the device; open only while recording |
 | Indicator | show or hide it, where it sits (six places, distances from the edges), size, transparency, theme |
-| Models | download or delete Parakeet UK, choose the model that writes the text of recordings |
-| System | the program's language, start with Windows, checking for updates and installing them |
+| Models | download or delete Parakeet UK and the models for summaries and emoji, choose the model that writes the text of recordings |
+| System | the program's language, start with Windows, checking for updates and installing them, the folder for the data |
 
 <img src="docs/screenshots/en/text.png" alt="Settings: text" width="68%">
 
@@ -148,7 +150,7 @@ Measured on 2026-12-06 with the portable build on an AMD Ryzen 5 5600 (6 cores),
 
 ## Notes
 
-- No GPU: tinyasr has CPU code only, and the wait after release is already a fraction of a second.
+- Recognition needs no graphics card: tinyasr has CPU code only, and the wait after release is already a fraction of a second.
 - The first words of a recording are the least sure; the indicator greys the words that may still change.
 
 ## Credits and license
@@ -164,4 +166,6 @@ Movo is an independent project, not affiliated with Telegram or the authors of t
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) with [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT, [licence text](licenses/onnxruntime-MIT.txt)): telling the speakers of a recorded conversation apart.
 - [pyannote segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0) (MIT, [licence text](licenses/pyannote-segmentation-3.0-MIT.txt)) and [3D-Speaker](https://github.com/modelscope/3D-Speaker) CAM++ VoxCeleb (Apache-2.0, [model card](licenses/3D-Speaker-CAMPP-VoxCeleb-model-card.md)): the speaker models.
 - Parakeet UK (CC BY 4.0), downloaded only when you ask: [NVIDIA](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (base model), [ihnatov-yuri](https://huggingface.co/ihnatov-yuri/parakeet-tdt-0.6b-v3-uk) (training for Ukrainian), [byte24](https://huggingface.co/byte24/parakeet-tdt-0.6b-v3-uk-int8-sherpa) (compressed build). The files come from [movo-models](https://github.com/web-revizor/movo-models).
+- Summaries: [Qwen3.5 4B](https://huggingface.co/Qwen/Qwen3.5-4B) (Apache-2.0) by Qwen in the [build by Unsloth](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF), run by [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT). Downloaded only when you ask.
+- Emoji: [multilingual-emotions-small](https://huggingface.co/Horizon-Labs/multilingual-emotions-small) by Horizon Labs (Apache-2.0), based on [mmBERT](https://huggingface.co/jhu-clsp/mmBERT-small) (MIT) and trained on [GoEmotions](https://huggingface.co/datasets/google-research-datasets/go_emotions) (Apache-2.0). Downloaded only when you ask. ONNX Runtime runs it through [ort](https://github.com/pykeio/ort) (MIT / Apache-2.0).
 - [Slint](https://slint.dev) for the windows, [Velopack](https://velopack.io) for the installer and updates, and the Rust crates listed in `Cargo.lock`.

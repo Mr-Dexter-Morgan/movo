@@ -190,7 +190,9 @@ mod tests {
         for (a, b) in en.iter().zip(&uk) {
             assert_eq!((a.new.len(), a.fixed.len()), (b.new.len(), b.fixed.len()), "{}: as many items in each language", a.version);
             assert!(!a.new.is_empty() || !a.fixed.is_empty(), "{}: has items", a.version);
-            assert!(!a.date.is_empty() && date_label(&a.date, Lang::En) != a.date, "{}: an ISO date", a.version);
+            // the next version gets its date when it is released
+            let next = a.date.is_empty() && newer(&a.version, env!("CARGO_PKG_VERSION"));
+            assert!(next || date_label(&a.date, Lang::En) != a.date, "{}: an ISO date", a.version);
         }
         for md in [EN, UK] {
             for h in md.lines().filter_map(|l| l.strip_prefix("### ")) {
