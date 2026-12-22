@@ -1027,3 +1027,15 @@ msgstr "Use this folder"
 
 msgid "Не переносити"
 msgstr "Don't move"
+
+msgid "Емодзі"
+msgstr "Emoji"
+
+msgid "До тексту додаються емодзі, що пасують за настроєм"
+msgstr "Emoji that fit the mood are added to the text"
+
+msgid "Щоб додавати їх до тексту за настроєм, завантажте модель"
+msgstr "To add them to the text by its mood, download the model"
+
+msgid "До моделі"
+msgstr "Go to model"

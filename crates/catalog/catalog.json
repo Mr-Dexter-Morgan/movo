@@ -130,6 +130,54 @@
           "sha256": "70f13a8bc7fe9cc9372e919aa3dbbe65597384378066acbbb4ccd37a044ade74"
         }
       ]
+    },
+    {
+      "id": "emotions-small",
+      "version": "15d0dcbd7a1bf94af6449a98215e479926e97cdd",
+      "name": "Multilingual Emotions Small",
+      "engine": "emotions",
+      "tasks": [
+        "emoji"
+      ],
+      "languages": [
+        "uk",
+        "en"
+      ],
+      "built_in": false,
+      "disk_bytes": 302812564,
+      "memory_mb": 400,
+      "license": {
+        "name": "Apache 2.0",
+        "url": "https://huggingface.co/Horizon-Labs/multilingual-emotions-small/blob/main/LICENSE"
+      },
+      "credits": [
+        {
+          "role": "author",
+          "name": "Horizon Labs",
+          "url": "https://huggingface.co/Horizon-Labs/multilingual-emotions-small"
+        },
+        {
+          "role": "base",
+          "name": "mmBERT (JHU CLSP)",
+          "url": "https://huggingface.co/jhu-clsp/mmBERT-small"
+        }
+      ],
+      "modified": false,
+      "third_party_build": false,
+      "files": [
+        {
+          "name": "model.onnx",
+          "url": "https://huggingface.co/Horizon-Labs/multilingual-emotions-small/resolve/15d0dcbd7a1bf94af6449a98215e479926e97cdd/onnx/model_quantized.onnx",
+          "size": 268449278,
+          "sha256": "7fed4f82f2e1c4039452876e87ef948f5eedfdcf45f351470010e0ed65f1e9ee"
+        },
+        {
+          "name": "tokenizer.json",
+          "url": "https://huggingface.co/Horizon-Labs/multilingual-emotions-small/resolve/15d0dcbd7a1bf94af6449a98215e479926e97cdd/tokenizer.json",
+          "size": 34363286,
+          "sha256": "4379fe7f4a7af10b1ac15ffc8ae90f446f92082393699e9dd54b8c3b5ec0abad"
+        }
+      ]
     }
   ]
 }

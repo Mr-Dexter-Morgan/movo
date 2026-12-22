@@ -12,6 +12,7 @@ engine = { path = "../engine" }
 diarize = { path = "../diarize" }
 records = { path = "../records" }
 summary = { path = "../summary" }
+mood = { path = "../mood" }
 catalog = { path = "../catalog" }
 input = { path = "../input" }
 audio = { path = "../audio" }

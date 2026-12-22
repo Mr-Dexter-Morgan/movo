@@ -57,6 +57,9 @@ pub struct Form {
     pub text_ends: Vec<String>,
     pub text_end: usize,
     pub paragraphs: bool,
+    pub emoji: bool,
+    pub emoji_places: Vec<String>,
+    pub emoji_place: usize,
     pub auto_gain: bool,
     pub devices: Vec<String>,
     pub device: usize,
@@ -306,6 +309,8 @@ pub struct ModelInfo {
     pub records: bool,
     /// it can write summaries
     pub summaries: bool,
+    /// it picks the emoji of dictation
+    pub emoji: bool,
     /// it is a file of the user's own: its path, "" not chosen yet
     pub own: Option<String>,
 }
@@ -845,6 +850,7 @@ pub fn language_changed(f: Form) {
         o.ui.set_click_list(strings(&f.click_list));
         o.ui.set_text_starts(strings(&f.text_starts));
         o.ui.set_text_ends(strings(&f.text_ends));
+        o.ui.set_emoji_places(strings(&f.emoji_places));
         o.ui.set_shortest_list(strings(&f.shortest_list));
         people::language_changed(o);
         o.form.langs = f.langs;
@@ -854,6 +860,7 @@ pub fn language_changed(f: Form) {
         o.form.click_list = f.click_list;
         o.form.text_starts = f.text_starts;
         o.form.text_ends = f.text_ends;
+        o.form.emoji_places = f.emoji_places;
         o.form.shortest_list = f.shortest_list;
     });
 }
@@ -875,6 +882,14 @@ pub fn autostart(on: bool) {
     with(|o| {
         o.ui.set_autostart(on);
         o.form.autostart = on;
+    });
+}
+
+/// Emoji switched on or off from the menu or the pill.
+pub fn emoji(on: bool) {
+    with(|o| {
+        o.ui.set_emoji(on);
+        o.form.emoji = on;
     });
 }
 
@@ -998,6 +1013,9 @@ pub fn models(list: &[ModelInfo], total: &str, summary_model: &str) {
     with(|o| {
         o.ui.set_summary_model(summary_model.into());
         o.ui.set_summary_model_first(list.iter().find(|m| m.summaries).map(|m| m.id.as_str().into()).unwrap_or_default());
+        let emoji = list.iter().find(|m| m.emoji);
+        o.ui.set_emoji_model(emoji.map(|m| m.id.as_str().into()).unwrap_or_default());
+        o.ui.set_emoji_ready(emoji.is_some_and(|m| m.state == ModelState::Ready));
         let rows: Vec<ModelRow> = list
             .iter()
             .map(|m| ModelRow {
@@ -1435,6 +1453,9 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_text_ends(strings(&f.text_ends));
     ui.set_text_end(f.text_end as i32);
     ui.set_paragraphs(f.paragraphs);
+    ui.set_emoji(f.emoji);
+    ui.set_emoji_places(strings(&f.emoji_places));
+    ui.set_emoji_place(f.emoji_place as i32);
     ui.set_auto_gain(f.auto_gain);
     ui.set_devices(strings(&f.devices));
     ui.set_device(f.device as i32);
@@ -1491,6 +1512,9 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         text_ends: f.text_ends.clone(),
         text_end: ui.get_text_end().max(0) as usize,
         paragraphs: ui.get_paragraphs(),
+        emoji: ui.get_emoji(),
+        emoji_places: f.emoji_places.clone(),
+        emoji_place: ui.get_emoji_place().max(0) as usize,
         auto_gain: ui.get_auto_gain(),
         devices: f.devices.clone(),
         device: ui.get_device().max(0) as usize,

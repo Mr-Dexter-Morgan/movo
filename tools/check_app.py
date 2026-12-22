@@ -165,6 +165,9 @@ def steps(exe: Path, model: Path, folder: Path, proc: list):
     u.PostMessageW(settings()[0], 0x0010, 0, 0)
     check(until(lambda: not settings(), 5) and proc[0].poll() is None, "closed while listening: the app keeps running")
     check(setting(folder, "trigger") == "key:135" and setting(folder, "model") == str(model), "settings untouched")
+    for on in (True, False):
+        u.PostMessageW(hwnd, 0x0111, 14, 0)
+        check(until(lambda: setting(folder, "emoji") is on, 5), f"the menu switches emoji {'on' if on else 'off'}")
     time.sleep(0.3)
     check(not windows_of(pid, "#32770"), "no message box from the menu")
     u.PostMessageW(hwnd, 0x0111, 3, 0)

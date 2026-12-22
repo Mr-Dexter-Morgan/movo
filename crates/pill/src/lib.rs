@@ -185,11 +185,13 @@ pub struct Look {
     /// where the conversation look sits, as the user dragged it: its corner's share (0..1) of the room the work area
     /// leaves (x, y); None: the top right corner
     pub conv_at: Option<(f32, f32)>,
+    /// the emoji button of the dictation look: on or off; None: no button
+    pub emoji: Option<bool>,
 }
 
 impl Default for Look {
     fn default() -> Look {
-        Look { position: "bottom-center".into(), theme: "auto".into(), size: 1.0, margin: scene::EDGE_MARGIN, side: scene::SIDE_OFFSET, transparency: 0.5, conv_at: None }
+        Look { position: "bottom-center".into(), theme: "auto".into(), size: 1.0, margin: scene::EDGE_MARGIN, side: scene::SIDE_OFFSET, transparency: 0.5, conv_at: None, emoji: None }
     }
 }
 
@@ -500,6 +502,7 @@ impl Pill {
         ui.set_icon_font(icon_font().into());
         ui.set_glyph_cross(scene::CROSS.into());
         ui.set_glyph_stop(scene::STOP.into());
+        ui.set_glyph_emoji(scene::EMOJI.into());
         ui.on_stop_clicked(on_stop);
         ui.on_cancel_clicked(on_cancel);
         ui.window().on_close_requested(|| {
@@ -572,6 +575,16 @@ impl Pill {
         PILL.with(|p| {
             if let Some(p) = p.borrow().as_ref() {
                 p.ui.on_conversation_stop_clicked(f);
+            }
+        });
+    }
+
+    /// `f`: the dictation look's emoji button was clicked (`Look::emoji` says what it shows). UI thread, after `start`;
+    /// replaces an earlier one.
+    pub fn on_emoji(f: impl Fn() + 'static) {
+        PILL.with(|p| {
+            if let Some(p) = p.borrow().as_ref() {
+                p.ui.on_emoji_clicked(f);
             }
         });
     }
@@ -747,6 +760,8 @@ impl PillUi {
         ui.set_wave(f.wave);
         ui.set_countdown(f.countdown);
         ui.set_buttons(f.buttons);
+        ui.set_emoji(self.look.emoji.is_some());
+        ui.set_emoji_on(self.look.emoji == Some(true));
         ui.set_mark_color(rgb(f.mark_rgb));
         match &f.mark {
             Mark::None => ui.set_mark(0),
@@ -814,7 +829,10 @@ impl PillUi {
         let over = !self.preview
             && (self.drag.is_some()
                 || (f.conversation && on_pill)
-                || (f.buttons && on_pill && on_buttons(false, (c.x - x) as f32 / s, (c.y - y) as f32 / s)));
+                || (f.buttons && on_pill && {
+                    let (lx, ly) = ((c.x - x) as f32 / s, (c.y - y) as f32 / s);
+                    on_buttons(false, lx, ly) || (self.look.emoji.is_some() && on_button_at(self.ui.get_emoji_x(), lx, ly))
+                }));
         if over != self.hover {
             self.set_click_through(hwnd, !over);
         }
@@ -866,6 +884,12 @@ impl PillUi {
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, if through { ex | t } else { ex & !t });
         }
     }
+}
+
+/// Whether a point of the pill is on a header button whose left side is at `left`.
+pub fn on_button_at(left: f32, lx: f32, ly: f32) -> bool {
+    let top = PAD + scene::HEADER / 2.0 - BUTTON / 2.0;
+    lx >= left && lx < left + BUTTON && ly >= top && ly < top + BUTTON
 }
 
 /// Whether a point of the pill (logical, from its corner) is on its buttons: stop and cancel while dictating, the
@@ -948,6 +972,7 @@ mod tests {
         assert!(on_buttons(false, 420.0, 31.0) && on_buttons(false, 452.0, 31.0));
         assert!(!on_buttons(false, 400.0, 31.0) && !on_buttons(false, 420.0, 60.0));
         // conversation: only the stop in the corner; the meters left of it let clicks through
+        assert!(on_button_at(140.0, 141.0, 31.0) && !on_button_at(140.0, 165.0, 31.0) && !on_button_at(140.0, 141.0, 60.0));
         assert!(on_buttons(true, 452.0, 31.0));
         assert!(!on_buttons(true, 420.0, 31.0) && !on_buttons(true, 452.0, 80.0));
     }

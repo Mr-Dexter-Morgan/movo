@@ -822,3 +822,12 @@ msgstr "Movo is moving its data. You can record a conversation as soon as the mo
 
 msgid "Дані перенесено, але Movo не вдалося запустити знову: {}. Запустіть його самі."
 msgstr "The data was moved, but Movo could not start again: {}. Please start it yourself."
+
+msgid "Емодзі в диктуванні"
+msgstr "Emoji in dictation"
+
+msgid "Після речень"
+msgstr "After sentences"
+
+msgid "У кінці"
+msgstr "At the end"

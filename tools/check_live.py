@@ -1,7 +1,7 @@
 """Walks through the built program as a person does: the window's buttons pressed, names typed, the player heard, an
 agent's commands given, calls noticed and recorded. What each step must do is read from the files and the sound.
 
-python -X utf8 tools/check_live.py [--app dist/movo-<version>] [--only records|broken|calls|summary|data|download]
+python -X utf8 tools/check_live.py [--app dist/movo-<version>] [--only records|broken|calls|summary|data|download|emoji]
   [--shots <folder>] [--models <store folder>] [--aloud]
 
 Start it on a desktop nobody sees (desktop-tools' run_hidden.ps1; run_checks.py does): the window is driven by posted
@@ -28,6 +28,8 @@ data: records, models and dictations moved from Система to a folder chose
 download (only with --only download: about 2.7 GB from the internet): Моделі, Qwen3.5 4B, «Завантажити»; «Скасувати»
   midway leaves nothing behind; downloaded again to the end, it is ready and the summary page offers it; «Видалити»
   removes it.
+emoji (only with --only emoji: about 290 MB from the internet): Текст, «До моделі», «Завантажити»; the menu switches emoji on
+  and off, the model comes into the memory and leaves it; «Видалити» while it is in use removes it.
 
 Everything lives in a temporary folder with settings and records of its own, removed at the end, also on failure. The
 sounds go to the virtual cable (VB-CABLE, MOVO_PLAY_TO), where nobody hears them; without one the calls and the player
@@ -91,6 +93,10 @@ MODELS_PAGE, QWEN, DOWNLOAD, CANCEL, DELETE_MODEL = (70, 392), (290, 181), (483,
 
 # Система: «Змінити…», then «Перенести» and «Гаразд» in the window of the move
 SYSTEM_PAGE, CHANGE_DATA, MOVE_DATA, MOVED_OK = (70, 428), [(752, 266), (565, 270)], (697, 424), (710, 343)
+
+# Текст: «До моделі»; Моделі: the emoji's one
+TEXT_PAGE, TO_MODEL = (70, 225), (870, 91)
+DOWNLOAD_EMOJI = DELETE_EMOJI = (472, 283)
 
 MODELS: Path | None = None
 
@@ -678,10 +684,46 @@ def download(m: Movo, _tmp: Path):
     m.check(until(lambda: not folder.exists() or size_of(folder) == 0, 30), "«Видалити» removes it")
 
 
+def emoji(m: Movo, _tmp: Path):
+    folder, files = m.home / "models" / "emotions-small", {"model.onnx": 268449278, "tokenizer.json": 34363286}
+    on = lambda: read(m.home / "movo.json").get("emoji")  # noqa: E731
+    room = lambda: check_app.memory_mb(m.proc.pid)[1]  # noqa: E731
+    m.start()
+    m.open()
+    m.click(TEXT_PAGE)
+    if m.shots and (shot := m.picture()):
+        m.keep(shot, "emoji-no-model")
+    m.click(TO_MODEL)
+    time.sleep(1)
+    if m.shots and (shot := m.picture()):
+        m.keep(shot, "emoji-model")
+    m.click(DOWNLOAD_EMOJI)
+    m.check(until(lambda: all((folder / f).is_file() and (folder / f).stat().st_size == n for f, n in files.items()) and (folder / "ready.json").is_file(), 300), "«До моделі», «Завантажити»: the emoji's model is whole")
+    time.sleep(3)
+    without = room()
+    m.menu(14)
+    m.check(until(lambda: on() is True, 5), "the menu switches emoji on")
+    m.check(until(lambda: room() > without + 200, 20), f"the model is loaded ({without:.0f} MB, then {room():.0f})")
+    m.click(TEXT_PAGE)
+    if m.shots and (shot := m.picture()):
+        m.keep(shot, "emoji-on")
+    m.menu(14)
+    m.check(until(lambda: on() is False, 5) and until(lambda: room() < without + 60, 20), f"switched off, it leaves the memory ({room():.0f} MB)")
+    m.menu(14)
+    until(lambda: room() > without + 200, 20)
+    m.click(MODELS_PAGE)
+    if m.shots and (shot := m.picture()):
+        m.keep(shot, "emoji-ready")
+    m.click(DELETE_EMOJI)
+    time.sleep(0.5)
+    m.click(DELETE_EMOJI)  # «Так, видалити» in its place
+    m.check(until(lambda: size_of(folder) == 0, 30) and until(lambda: room() < without + 60, 20), "«Видалити» removes it, from the memory too")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--app", type=Path, default=ROOT / "dist" / f"movo-{VERSION}")
-    p.add_argument("--only", choices=["records", "calls", "broken", "summary", "data", "download"])
+    p.add_argument("--only", choices=["records", "calls", "broken", "summary", "data", "download", "emoji"])
     p.add_argument("--models", type=Path)
     p.add_argument("--shots", type=Path)
     p.add_argument("--aloud", action="store_true")
@@ -699,8 +741,8 @@ def main():
         os.environ["MOVO_PLAY_TO"] = SILENT
     outputs = subprocess.run([str(EXAMPLES / "hear.exe"), "--outputs"], capture_output=True, text=True, encoding="utf-8", timeout=20).stdout
     sound = a.aloud or SILENT in outputs
-    for name, part in (("records", records), ("broken", broken), ("calls", calls), ("summary", summary), ("data", data), ("download", download)):
-        if name == "download" and a.only != name:
+    for name, part in (("records", records), ("broken", broken), ("calls", calls), ("summary", summary), ("data", data), ("download", download), ("emoji", emoji)):
+        if name in ("download", "emoji") and a.only != name:
             continue
         if name == "summary" and not MODELS:
             print("SKIP the summaries: no --models")

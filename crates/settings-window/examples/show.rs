@@ -139,6 +139,9 @@ fn sample() -> Form {
         text_ends: ["Як розпізнано", "Автоматично", "Крапка", "Без крапки"].map(|v| texts::tr(v).to_string()).to_vec(),
         text_end: 0,
         paragraphs: false,
+        emoji: true,
+        emoji_places: ["Після речень", "У кінці"].map(|v| texts::tr(v).to_string()).to_vec(),
+        emoji_place: 0,
         auto_gain: true,
         devices: vec!["Як у Windows".into(), "Гарнітура (USB)".into()],
         device: 0,
@@ -300,6 +303,26 @@ fn show_models(percent: Option<f32>) {
                 in_use: false,
                 records: true,
                 summaries: false,
+                emoji: false,
+                own: None,
+            },
+            ModelInfo {
+                id: "emotions-small".into(),
+                name: "Multilingual Emotions Small".into(),
+                about: tr("Емодзі в диктуванні").into(),
+                languages: if en { "Ukrainian and English" } else { "Українська й англійська" }.into(),
+                size: mb(289),
+                memory: texts::trf("до {} МБ", &[&400]),
+                license: "Apache 2.0".into(),
+                license_url: "https://example.com".into(),
+                credits: vec![format!("{}: Horizon Labs", tr("Автор"))],
+                state: if percent.is_some_and(|p| p < 100.0) { ModelState::Missing } else { ModelState::Ready },
+                percent: 0.0,
+                problem: String::new(),
+                in_use: false,
+                records: false,
+                summaries: false,
+                emoji: true,
                 own: None,
             },
             ModelInfo {
@@ -324,6 +347,7 @@ fn show_models(percent: Option<f32>) {
                 in_use: false,
                 records: true,
                 summaries: false,
+                emoji: false,
                 own: None,
             },
         ],
@@ -352,6 +376,7 @@ fn language_models() {
         in_use: false,
         records: false,
         summaries: true,
+        emoji: false,
         own: own.map(str::to_string),
     };
     settings_window::models(&[one("qwen3.5-4b", "Qwen3.5 4B", None), one("gguf", tr("Свій файл моделі"), Some(r"D:\Моделі\my-model-Q4_K_M.gguf"))], "5,2", "qwen3.5-4b");
@@ -1199,12 +1224,14 @@ fn main() {
                 settings_window::update_state("1.2.0", &Update::Unavailable);
                 ok(w(|ui| ui.get_update_kind() == 0) == Some(true), "a copy that does not update itself says so");
                 // Моделі: the built-in one and one to download
+                ok(w(|ui| ui.get_emoji_ready()) == Some(false), "no emoji before their model is there");
                 show_models(None);
+                ok(w(|ui| ui.get_emoji_ready() && ui.get_emoji_model() == "emotions-small") == Some(true), "with their model emoji can be switched on");
                 w(|ui| ui.set_page(7));
             }
             38 => {
                 shot("models");
-                ok(w(|ui| ui.get_models().row_count() == 2 && ui.get_model_open() == "tinyasr") == Some(true), "Моделі lists the models and shows the first");
+                ok(w(|ui| ui.get_models().row_count() == 3 && ui.get_model_open() == "tinyasr") == Some(true), "Моделі lists the models and shows the first");
                 w(|ui| ui.set_model_open("parakeet-uk".into()));
                 w(|ui| ui.invoke_model_download("parakeet-uk".into()));
                 ok(asked.borrow().last().map(String::as_str) == Some("download parakeet-uk"), "Завантажити asks the program for the open model");

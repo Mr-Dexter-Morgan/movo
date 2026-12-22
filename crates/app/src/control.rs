@@ -41,6 +41,10 @@ pub trait Parts {
     fn around(&mut self) -> Option<Around>;
     fn paste(&mut self, text: &str) -> Result<Pasted, String>;
     fn show(&mut self, s: Show);
+    /// An emoji for the text (`emoji`); None: none came.
+    fn emoji(&mut self, _text: &str) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,6 +63,10 @@ pub struct Rules {
     pub fit: bool,
     pub text_start: TextStart,
     pub text_end: TextEnd,
+    /// an emoji after the text
+    pub emoji: bool,
+    /// ... or after each of its sentences
+    pub emoji_by_sentence: bool,
 }
 
 impl Rules {
@@ -70,6 +78,8 @@ impl Rules {
             fit: s.fit_text,
             text_start: TextStart::from_setting(&s.text_start),
             text_end: TextEnd::from_setting(&s.text_end),
+            emoji: s.emoji,
+            emoji_by_sentence: s.emoji_place == "sentences",
         }
     }
 }
@@ -174,6 +184,8 @@ impl<P: Parts> Controller<P> {
                             };
                             // last, so nothing changes how the user writes the word
                             let text = self.swaps.apply(&text);
+                            let r = &self.rules;
+                            let text = if r.emoji { crate::emoji::add(&text, r.emoji_by_sentence, r.fit, |t| self.parts.emoji(t)) } else { text };
                             match self.parts.paste(&text) {
                                 Ok(Pasted::Done) => Show::Success,
                                 Ok(Pasted::OnClipboard) => Show::OnClipboard(on_clipboard()),
@@ -240,10 +252,29 @@ mod tests {
         fn show(&mut self, s: Show) {
             self.log.push(format!("{s:?}"));
         }
+        fn emoji(&mut self, _text: &str) -> Option<String> {
+            Some("👍".into())
+        }
+    }
+
+    #[test]
+    fn emoji_ends_a_whole_sentence_only_when_on() {
+        let field = |before: &str, after: &str| Some(Around { before: before.into(), after: after.into() });
+        for (emoji, around, want) in [
+            (false, field("", ""), "Так, давай. "),
+            (true, field("", ""), "Так, давай. 👍 "),
+            (true, field("Добре, ", " і повідомимо"), "так, давай"),
+        ] {
+            let mut c = Controller::new(Fake { around, ..Fake::default() }, Rules { fit: true, emoji, ..rules() });
+            c.input(Input::Press, 0.0);
+            c.input(Input::Release, 2.0);
+            c.done(Outcome::Text("Так, давай.".into()));
+            assert!(c.parts.log.contains(&format!("paste {want:?}")), "{:?}", c.parts.log);
+        }
     }
 
     fn rules() -> Rules {
-        Rules { click_seconds: 0.3, min_seconds: 0.3, trailing_space: true, fit: false, text_start: TextStart::AsHeard, text_end: TextEnd::AsHeard }
+        Rules { click_seconds: 0.3, min_seconds: 0.3, trailing_space: true, fit: false, text_start: TextStart::AsHeard, text_end: TextEnd::AsHeard, emoji: false, emoji_by_sentence: true }
     }
 
     fn ctl() -> Controller<Fake> {

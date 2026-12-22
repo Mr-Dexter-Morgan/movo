@@ -63,6 +63,10 @@ pub struct Settings {
     pub text_end: String,
     /// a long text gets line and paragraph breaks
     pub paragraphs: bool,
+    /// an emoji picked by meaning after a dictated text (`emoji`)
+    pub emoji: bool,
+    /// one of `emoji::PLACES`
+    pub emoji_place: String,
     pub beep: bool,
     pub overlay: bool,
     pub overlay_position: String,
@@ -142,6 +146,8 @@ impl Default for Settings {
             text_start: "as-heard".into(),
             text_end: "as-heard".into(),
             paragraphs: false,
+            emoji: false,
+            emoji_place: crate::emoji::PLACES[0].into(),
             beep: false,
             overlay: true,
             overlay_position: "bottom-center".into(),
@@ -290,6 +296,8 @@ impl Settings {
             text_start: r.get("text_start", d.text_start, |v| one_of(v, &TEXT_STARTS)),
             text_end: r.get("text_end", d.text_end, |v| one_of(v, &TEXT_ENDS)),
             paragraphs: r.get("paragraphs", d.paragraphs, Value::as_bool),
+            emoji: r.get("emoji", d.emoji, Value::as_bool),
+            emoji_place: r.get("emoji_place", d.emoji_place, |v| one_of(v, &crate::emoji::PLACES)),
             beep: r.get("beep", d.beep, Value::as_bool),
             overlay: r.get("overlay", d.overlay, Value::as_bool),
             overlay_position: r.get("overlay_position", d.overlay_position, |v| one_of(v, &POSITIONS)),
@@ -369,6 +377,8 @@ impl Settings {
             ("text_start", json!(self.text_start)),
             ("text_end", json!(self.text_end)),
             ("paragraphs", json!(self.paragraphs)),
+            ("emoji", json!(self.emoji)),
+            ("emoji_place", json!(self.emoji_place)),
             ("beep", json!(self.beep)),
             ("overlay", json!(self.overlay)),
             ("overlay_position", json!(self.overlay_position)),

@@ -144,6 +144,11 @@ const OPEN: usize = 9;
 const OPEN_PEOPLE: usize = 10;
 const OPEN_AGENTS: usize = 11;
 const OPEN_SWAPS: usize = 12;
+/// emoji on or off: a menu line, and the pill's button
+const EMOJI: usize = 13;
+
+/// What the menu shows of the emoji setting.
+static EMOJI_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// How long a downloaded version waits before it is offered once more.
 const REMIND_AFTER: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
@@ -252,6 +257,8 @@ struct Live {
     query: String,
     /// where pastes that did not reach the target are logged
     paste_log: PathBuf,
+    /// runs while the setting is on
+    emoji: Option<crate::emoji::Emoji>,
     /// where the settings window was closed
     window_place: PathBuf,
 }
@@ -303,6 +310,13 @@ impl Parts for Live {
 
     fn around(&mut self) -> Option<input::caret::Around> {
         input::caret::read()
+    }
+
+    fn emoji(&mut self, text: &str) -> Option<String> {
+        if self.emoji.as_ref().is_none_or(|e| e.gone()) {
+            self.emoji = emoji_helper(&self.s);
+        }
+        self.emoji.as_mut()?.pick(text)
     }
 
     fn paste(&mut self, text: &str) -> Result<input::paste::Pasted, String> {
@@ -422,6 +436,10 @@ pub fn run(exe: &Path, settings_path: &Path, updated: bool, moved: bool) -> Resu
     let conversation_stop = tx.clone();
     Pill::on_conversation_stop(move || {
         let _ = conversation_stop.send(Event::RecordStop);
+    });
+    let emoji = tx.clone();
+    Pill::on_emoji(move || {
+        let _ = emoji.send(Event::Menu(EMOJI));
     });
     let dropped = tx.clone();
     Pill::on_conversation_moved(move |x, y| {
@@ -568,9 +586,12 @@ fn control(
         let mut lines = vec![
             Item { main: true, ..line(OPEN, tr("Відкрити Movo")) },
             Item { disabled: busy, ..line(RECORD, record) },
-            Item { gap: true, ..line(SETTINGS, tr("Налаштування…")) },
-            line(NEW_BUTTON, tr("Змінити кнопку…")),
         ];
+        if models_ui::emoji_ready() {
+            lines.push(Item { gap: true, checked: EMOJI_ON.load(std::sync::atomic::Ordering::Relaxed), ..line(EMOJI, tr("Емодзі в диктуванні")) });
+        }
+        lines.push(Item { gap: true, ..line(SETTINGS, tr("Налаштування…")) });
+        lines.push(line(NEW_BUTTON, tr("Змінити кнопку…")));
         if let Some(v) = shown.lock().ok().and_then(|g| g.clone()) {
             lines.push(line(UPDATE, &trf("Оновити до {}…", &[&v])));
         } else if UPDATE_VIEW.lock().is_ok_and(|u| !matches!(*u, Update::Unavailable)) {
@@ -595,7 +616,7 @@ fn control(
     let rules = Rules::of(&s);
     let first = s.trigger.is_empty();
     let mut c = Controller::new(
-        Live { s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, summaries, player: Player::default(), heard: Default::default(), search, shown: None, query: String::new(), paste_log: dir.join(crate::paste_log::FILE), window_place: dir.join(WINDOW_PLACE) },
+        Live { emoji: emoji_helper(&s), s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, summaries, player: Player::default(), heard: Default::default(), search, shown: None, query: String::new(), paste_log: dir.join(crate::paste_log::FILE), window_place: dir.join(WINDOW_PLACE) },
         rules,
     );
     c.swaps = replacements::dictation(dir_of(&c.parts.window_place));
@@ -1129,6 +1150,14 @@ fn learn_text(line: &LearnLine) -> Option<String> {
     }
 }
 
+fn emoji_helper(s: &Settings) -> Option<crate::emoji::Emoji> {
+    EMOJI_ON.store(s.emoji, std::sync::atomic::Ordering::Relaxed);
+    if !s.emoji {
+        return None;
+    }
+    crate::emoji::Emoji::start(s.cpu_threads())
+}
+
 /// The settings now in force for everything running.
 /// `learning` a new button: the old one stays off, it is listened to again after that.
 fn apply_live(c: &mut Controller<Live>, new: Settings, learning: bool, tx: &Sender<Event>) {
@@ -1136,6 +1165,9 @@ fn apply_live(c: &mut Controller<Live>, new: Settings, learning: bool, tx: &Send
     let s = c.parts.s.clone();
     texts::set(texts::from_setting(&s.ui_language));
     c.rules = Rules::of(&s);
+    if s.emoji != old.emoji {
+        c.parts.emoji = emoji_helper(&s);
+    }
     if !learning && !s.trigger.is_empty() && (s.trigger != old.trigger || s.esc_cancels != old.esc_cancels || c.parts.listener.is_none()) {
         c.parts.listener = None; // the old hooks go first
         match listen(&s, tx) {
@@ -1228,6 +1260,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
     // a newer version on offer; `hidden`: found while looking was turned off since, kept for when it is on again
     let mut offered: Option<Offered> = None;
     let mut hidden = false;
+    let mut had_emoji = models_ui::emoji_ready();
     // Оновити й перезапустити was pressed: installed as soon as it is downloaded and no recording runs
     let mut wanted = false;
     let mut ticking = false;
@@ -1301,6 +1334,14 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     let _ = tx.send(Event::RecordOpen(key));
                 }
             }
+            Event::Menu(EMOJI) => {
+                let on = !c.parts.s.emoji;
+                save_one(path, |s| s.emoji = on);
+                let mut new = c.parts.s.clone();
+                new.emoji = on;
+                apply_live(c, new, learning.is_some(), &tx);
+                pill::on_ui(move || settings_window::emoji(on));
+            }
             Event::PillMoved(x, y) => {
                 c.parts.s.records_pill_at = Some((x, y));
                 save_one(path, |s| s.records_pill_at = Some((x, y)));
@@ -1345,6 +1386,14 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
             Event::SummaryProgress => {
                 refresh_summary(c);
                 refresh_summary_rules(c);
+                // the emoji's model came or went
+                if models_ui::emoji_ready() != had_emoji {
+                    had_emoji = !had_emoji;
+                    c.parts.emoji = emoji_helper(&c.parts.s);
+                    if let Some(p) = &c.parts.pill {
+                        p.configure(pill_look(&c.parts.s));
+                    }
+                }
             }
             Event::RecordSearch(query) => {
                 c.parts.query = query;
@@ -1813,6 +1862,7 @@ fn pill_look(s: &Settings) -> pill::Look {
         side: s.overlay_side_margin as f32,
         transparency: s.overlay_transparency as f32 / 100.0,
         conv_at: s.records_pill_at,
+        emoji: models_ui::emoji_ready().then_some(s.emoji),
     }
 }
 

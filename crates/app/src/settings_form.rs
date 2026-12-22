@@ -160,6 +160,9 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         text_ends: vec![tr("Як розпізнано").into(), tr("Автоматично").into(), tr("Крапка").into(), tr("Без крапки").into()],
         text_end: TEXT_ENDS.iter().position(|v| *v == s.text_end).unwrap_or(0),
         paragraphs: s.paragraphs,
+        emoji: s.emoji,
+        emoji_places: vec![tr("Після речень").into(), tr("У кінці").into()],
+        emoji_place: crate::emoji::PLACES.iter().position(|v| *v == s.emoji_place).unwrap_or(0),
         auto_gain: s.auto_gain,
         devices: devs.iter().map(|d| d.clone().unwrap_or_else(default_device)).collect(),
         device,
@@ -223,6 +226,10 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
         s.text_end = v.to_string();
     }
     s.paragraphs = f.paragraphs;
+    s.emoji = f.emoji;
+    if let Some(v) = crate::emoji::PLACES.get(f.emoji_place) {
+        s.emoji_place = v.to_string();
+    }
     s.auto_gain = f.auto_gain;
     if let Some(d) = lists.devices.get(f.device) {
         s.input_device = d.clone();

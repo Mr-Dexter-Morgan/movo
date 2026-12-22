@@ -22,6 +22,7 @@ pub const FAILED: &str = "\u{EB90}";
 pub const PASTE: &str = "\u{E77F}";
 pub const CROSS: &str = "\u{E711}";
 pub const STOP: &str = "\u{E73B}";
+pub const EMOJI: &str = "\u{E76E}";
 /// From the screen edge (bottom or top) to the pill by default, logical pixels: above a chat window's input field.
 pub const EDGE_MARGIN: f32 = 140.0;
 pub const SIDE_OFFSET: f32 = 30.0;

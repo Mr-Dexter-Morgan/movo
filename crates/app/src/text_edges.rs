@@ -32,6 +32,7 @@ impl TextStart {
             (TextStart::Auto, None) => TextStart::AsHeard,
             (TextStart::Auto, Some(a)) => match a.before.trim_end().chars().last() {
                 None | Some('.' | '?' | '!' | '…') => TextStart::Capital,
+                Some(c) if is_emoji(c) => TextStart::Capital,
                 Some(_) => TextStart::Small,
             },
             (s, _) => s,
@@ -105,6 +106,11 @@ impl TextEnd {
     }
 }
 
+/// The last character of an emoji (the joiner that makes a sign coloured included).
+fn is_emoji(c: char) -> bool {
+    matches!(c, '\u{1F300}'..='\u{1FAFF}' | '\u{2600}'..='\u{27BF}' | '\u{FE0F}')
+}
+
 /// Marks that close or go on with what stands before them: no space before them, and a dictated text that ends
 /// right before one does not bring its own end mark.
 fn is_mark(c: char) -> bool {
@@ -152,6 +158,8 @@ mod tests {
             ("", "", "переносимо на четвер...", "Переносимо на четвер. "),
             ("Перше речення. ", "", "друге речення", "Друге речення. "),
             ("Перше речення.", "", "друге речення.", " Друге речення. "),
+            ("Так, давай. 👍 ", "", "друге речення.", "Друге речення. "),
+            ("Люблю ❤️", "", "друге речення.", " Друге речення. "),
             ("Справді?", "", "так", " Так. "),
             ("Я думаю,", "", "Що варто почекати.", " що варто почекати. "),
             ("Я думаю, ", "", "Що варто почекати.", "що варто почекати. "),

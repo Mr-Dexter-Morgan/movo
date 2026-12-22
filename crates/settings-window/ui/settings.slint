@@ -995,6 +995,9 @@ export component SettingsWindow inherits Window {
         root.page = 7;
     }
     in property <string> summary-model-first;
+    // the model that picks the emoji of dictation; downloaded
+    in property <string> emoji-model;
+    in property <bool> emoji-ready;
     // the chosen one, and choosing it; a file of the user's own
     in property <string> summary-model;
     callback summary-model-chosen(string);
@@ -1178,6 +1181,9 @@ export component SettingsWindow inherits Window {
     in property <[string]> text-ends;
     in-out property <int> text-end;
     in-out property <bool> paragraphs;
+    in-out property <bool> emoji;
+    in property <[string]> emoji-places;
+    in-out property <int> emoji-place;
     in-out property <bool> auto-gain;
     in property <[string]> devices;
     in-out property <int> device;
@@ -2303,6 +2309,31 @@ export component SettingsWindow inherits Window {
                                                 model: root.langs;
                                                 current-index <=> root.lang;
                                                 selected => { root.edited(); }
+                                            }
+                                        }
+                                        Line { }
+                                        Row {
+                                            title: @tr("Емодзі");
+                                            note: root.emoji-ready ? @tr("До тексту додаються емодзі, що пасують за настроєм") : @tr("Щоб додавати їх до тексту за настроєм, завантажте модель");
+                                            if !root.emoji-ready: Btn {
+                                                text: @tr("До моделі");
+                                                clicked => {
+                                                    root.model-open = root.emoji-model;
+                                                    root.page = 7;
+                                                }
+                                            }
+                                            if root.emoji-ready: Choice {
+                                                width: 170px;
+                                                opacity: root.emoji ? 1 : 0.45;
+                                                animate opacity { duration: 150ms; }
+                                                enabled: root.emoji;
+                                                model: root.emoji-places;
+                                                current-index <=> root.emoji-place;
+                                                selected => { root.edited(); }
+                                            }
+                                            if root.emoji-ready: Toggle {
+                                                checked <=> root.emoji;
+                                                toggled => { root.edited(); }
                                             }
                                         }
                                         Line { }

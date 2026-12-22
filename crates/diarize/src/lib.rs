@@ -64,6 +64,12 @@ fn dll_dir(exe: &std::path::Path, has_dlls: impl Fn(&std::path::Path) -> bool) -
     [Some(own), profile].into_iter().flatten().find(|d| has_dlls(d)).map(std::path::Path::to_path_buf)
 }
 
+/// The full path of the ONNX Runtime that ships with the program.
+pub fn runtime() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    dll_dir(&exe, |d| d.join(DLLS[0]).is_file()).map(|d| d.join(DLLS[0]))
+}
+
 /// The DLLs sherpa-onnx needs, loaded once by full path from the program's folder.
 pub fn load_dlls() -> Result<(), String> {
     use std::sync::OnceLock;

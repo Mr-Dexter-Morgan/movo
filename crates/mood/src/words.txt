@@ -1,0 +1,8 @@
+# Rules that decide before the model: emoji | start or any | words, separated by semicolons.
+# start: the sentence begins with the words (after little ones such as «ну», «о», «так»); any: they are in it.
+# A star at a word's end stands for any ending; - instead of an emoji: none. The first rule that fits wins.
+- | any | помер; померла; помер*; загину*; похорон*; співчутт*; співчува*; died; passed away; funeral*; condolence*
+- | start | ага звісно; ага звичайно; ага аякже; ну звісно; yeah right
+🎉 | start | вітаю з; вітаю зі; вітаю із; вітаю тебе з; вітаю тебе зі; вітаю вас з; вітаю вас зі; вітаємо з; вітаємо зі; щиро вітаю; але вітаю; з днем народження; зі святом; з новим роком; з різдвом; congratulations; congrats; happy birthday; happy new year; merry christmas
+👋 | start | привіт; привітик; вітаю; вітання; добрий день; доброго дня; добрий ранок; доброго ранку; добрий вечір; доброго вечора; бувай; до зустрічі; до побачення; hi; hello; good morning; good afternoon; good evening; goodbye; see you
+😴 | start | на добраніч; добраніч; солодких снів; спокійної ночі; good night

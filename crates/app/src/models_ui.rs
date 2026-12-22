@@ -48,6 +48,20 @@ fn store() -> Option<&'static Store> {
     STORE.get()
 }
 
+fn emoji_model() -> Option<&'static Model> {
+    catalog::all().iter().find(|m| m.does(Task::Emoji))
+}
+
+/// Emoji can be put into dictation: their model is downloaded.
+pub fn emoji_ready() -> bool {
+    store().zip(emoji_model()).is_some_and(|(s, m)| s.status(m) == Status::Ready)
+}
+
+/// The folder of the emoji's model, its files checked.
+pub fn emoji_folder() -> Option<std::path::PathBuf> {
+    store()?.ready(emoji_model()?).ok()
+}
+
 /// «640 МБ», «1,2 ГБ» (binary units, as Windows shows file sizes).
 pub fn size_label(bytes: u64) -> String {
     const MB: f64 = 1024.0 * 1024.0;
@@ -71,6 +85,8 @@ fn about(m: &Model) -> String {
         tr("Підсумки записів розмов. Файл GGUF з вашого диска, працює на відеокарті").into()
     } else if m.does(Task::Summaries) {
         tr("Підсумки записів розмов. Працює на відеокарті").into()
+    } else if m.does(Task::Emoji) {
+        tr("Емодзі в диктуванні").into()
     } else if m.does(Task::Dictation) && m.does(Task::Records) {
         tr("Диктування й записи розмов").into()
     } else if m.does(Task::Records) {
@@ -164,6 +180,7 @@ pub fn list() -> (Vec<ModelInfo>, String) {
                 in_use: catalog::store::in_use(&m.id),
                 records: m.does(Task::Records),
                 summaries: m.does(Task::Summaries),
+                emoji: m.does(Task::Emoji),
                 own: m.takes_file().then(|| summary_model::own_file().map_or(String::new(), |f| f.display().to_string())),
             }
         })

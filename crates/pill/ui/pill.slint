@@ -57,6 +57,12 @@ export component PillWindow inherits Window {
     in property <string> icon-font: "Segoe Fluent Icons";
     in property <string> glyph-cross;
     in property <string> glyph-stop;
+    in property <string> glyph-emoji;
+    // the emoji button, after the timer
+    in property <bool> emoji;
+    in property <bool> emoji-on;
+    out property <length> emoji-x: emoji-button.x;
+    callback emoji-clicked();
     in property <color> mark-color;
 
     in property <[WordItem]> words: [];
@@ -149,7 +155,7 @@ export component PillWindow inherits Window {
         color: root.state-color;
         font-size: root.state-font-px;
     }
-    Text {
+    timer-text := Text {
         x: state.visible ? state.x + state.width + 10px : state.x;
         y: cy - self.height / 2;
         opacity: root.shown-k;
@@ -167,6 +173,43 @@ export component PillWindow inherits Window {
         height: h;
         border-radius: 1.5px;
         background: root.bar-color;
+    }
+
+    emoji-button := Rectangle {
+        // its place holds while the seconds change
+        x: snap(timer-text.x + max(timer-text.preferred-width, 32px) + 10px);
+        y: btn-y;
+        width: btn;
+        height: btn;
+        border-radius: 4px;
+        visible: root.buttons && root.emoji && !root.conv;
+        background: root.cancel-color.with-alpha(emoji-ta.pressed ? 0.3 : emoji-ta.has-hover ? 0.45 : root.emoji-on ? 0.22 : 0);
+        animate background { duration: 120ms; }
+        Text {
+            width: btn;
+            height: btn;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-family: root.icon-font;
+            font-size: 14px;
+            text: root.glyph-emoji;
+            color: root.emoji-on ? root.cancel-sign : root.cancel-color;
+            animate color { duration: 120ms; }
+        }
+        Path {
+            x: 4px; y: 4px;
+            width: btn - 8px; height: btn - 8px;
+            viewbox-width: 16; viewbox-height: 16;
+            commands: "M 1 15 L 15 1";
+            stroke: root.cancel-color;
+            stroke-width: 1.5px;
+            opacity: root.emoji-on ? 0 : 1;
+            animate opacity { duration: 120ms; }
+        }
+        emoji-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.emoji-clicked(); }
+        }
     }
 
     // stop, then cancel in the corner (where a window's close button is)

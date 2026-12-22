@@ -702,7 +702,7 @@ fn main() {
     let level = Rc::new(Cell::new(0.0f32));
     let l2 = level.clone();
     let size: f32 = std::env::args().skip_while(|a| a != "--size").nth(1).and_then(|v| v.parse().ok()).unwrap_or(1.0);
-    let look = pill::Look { size, ..pill::Look::default() };
+    let look = pill::Look { size, emoji: Some(!std::env::args().any(|a| a == "--emoji-off")), ..pill::Look::default() };
     let p = pill::Pill::start(Box::new(move || l2.get()), look.clone(), move || s2.set(s2.get() + 1), move || c2.set(c2.get() + 1)).unwrap();
     if let Some(dir) = std::env::args().skip_while(|a| a != "--record").nth(1) {
         let parts = std::env::args().skip_while(|a| a != "--parts").nth(1).unwrap_or_else(|| "offer,conversation".into());
@@ -717,6 +717,9 @@ fn main() {
     if let Some(dir) = std::env::args().skip_while(|a| a != "--screen").nth(1) {
         return screen_states(p, level, dir.into());
     }
+    let emoji_clicks = Rc::new(Cell::new(0));
+    let e2 = emoji_clicks.clone();
+    pill::Pill::on_emoji(move || e2.set(e2.get() + 1));
     let shots: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--snapshots").nth(1).map(Into::into);
     let glass_shot: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--glass-shot").nth(1).map(Into::into);
     if shots.is_some() {
@@ -809,6 +812,7 @@ fn main() {
                     // SAFETY: plain query.
                     pr.check(unsafe { WindowFromPoint(mid) } != h, "clicks pass through the text area");
                     // a posted click on the stop button (client coordinates of its centre); cancel follows at i == 22
+                    click(h, scale * size, 156.0); // the emoji button, after the timer
                     click(h, scale * size, 420.0);
                 }
             }
@@ -872,6 +876,7 @@ fn main() {
             131 => {
                 drop(pr);
                 let mut pr = probe.borrow_mut();
+                pr.check(emoji_clicks.get() == 1, &format!("emoji button click reached ({})", emoji_clicks.get()));
                 pr.check(stops.get() == 1, &format!("stop button click reached ({})", stops.get()));
                 pr.check(cancels.get() == 1, &format!("cancel button click reached ({})", cancels.get()));
                 if !pr.fails.iter().any(|f| f.starts_with("focus")) {

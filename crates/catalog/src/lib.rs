@@ -21,6 +21,8 @@ pub enum Engine {
     NemoTransducer,
     /// a language model (GGUF) run by llama.cpp, which comes with it
     Llama,
+    /// an emotion classifier (ONNX) run by ONNX Runtime
+    Emotions,
 }
 
 /// What a model can be used for.
@@ -29,6 +31,8 @@ pub enum Task {
     Dictation,
     Records,
     Summaries,
+    /// emoji in dictation
+    Emoji,
 }
 
 /// Who made a model (or the version Movo uses), and their role in it.
@@ -174,6 +178,7 @@ fn model(v: &Value) -> Result<Model, String> {
         "tinyasr" => Engine::TinyAsr,
         "nemo-transducer" => Engine::NemoTransducer,
         "llama" => Engine::Llama,
+        "emotions" => Engine::Emotions,
         e => return Err(format!("{id}: unknown engine {e}")),
     };
     let tasks = texts(v, "tasks")?
@@ -182,6 +187,7 @@ fn model(v: &Value) -> Result<Model, String> {
             "dictation" => Ok(Task::Dictation),
             "records" => Ok(Task::Records),
             "summaries" => Ok(Task::Summaries),
+            "emoji" => Ok(Task::Emoji),
             t => Err(format!("{id}: unknown task {t}")),
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -190,6 +196,9 @@ fn model(v: &Value) -> Result<Model, String> {
     }
     if (engine == Engine::Llama) != (tasks == [Task::Summaries]) {
         return Err(format!("{id}: a language model is for summaries only, and only it"));
+    }
+    if (engine == Engine::Emotions) != (tasks == [Task::Emoji]) {
+        return Err(format!("{id}: an emotion classifier is for emoji only, and only it"));
     }
     let languages = texts(v, "languages")?;
     if languages.is_empty() != (engine == Engine::Llama) || languages.iter().any(|l| l.len() != 2 || !l.chars().all(|c| c.is_ascii_lowercase())) {
@@ -322,7 +331,9 @@ mod tests {
         let q = find("qwen3.5-4b").unwrap();
         assert!(q.does(Task::Summaries) && !q.does(Task::Records) && q.languages.is_empty() && q.engine == Engine::Llama);
         assert!((q.video_mb, q.context) == (3600, 32768) && q.files.iter().all(|f| q.version.split('-').any(|v| f.url.contains(v))), "every file is pinned to the version");
-        assert_eq!(all.len(), 4);
+        let e = all.iter().find(|m| m.does(Task::Emoji)).unwrap();
+        assert!(e.engine == Engine::Emotions && !e.does(Task::Dictation) && e.files.iter().all(|f| f.url.contains(&e.version)), "every file is pinned to the version");
+        assert_eq!(all.len(), 5);
     }
 
     fn one(extra: &str) -> String {
