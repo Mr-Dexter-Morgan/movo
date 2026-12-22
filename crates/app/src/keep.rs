@@ -1,6 +1,6 @@
 //! Diagnostics, off by default: every dictation's microphone audio (as the recognizer got it, before auto gain) is
 //! saved as `<time>.wav`, with `<time>.txt` holding the languages and the text written; the newest `KEEP` dictations
-//! stay. On with the `keep_dictations` setting (folder `%AppData%\Movo\dictations`) or `MOVO_KEEP_DICTATIONS=<folder>`
+//! stay. On with the `keep_dictations` setting (folder `dictations` of the data folder) or `MOVO_KEEP_DICTATIONS=<folder>`
 //! (dev runs; wins over the setting). Replay with `movo.exe --wav <time>.wav --lang <langs> --realtime --clock real`.
 
 use std::path::{Path, PathBuf};
@@ -11,8 +11,7 @@ const KEEP: usize = 50;
 
 /// Where the setting keeps dictations.
 pub fn default_dir() -> PathBuf {
-    let app_data = std::env::var_os("APPDATA").map_or_else(|| PathBuf::from("."), PathBuf::from);
-    app_data.join("Movo").join("dictations")
+    records::place::dictations()
 }
 
 /// The folder dictations go to: the variable's, else the setting's when it is on, else none.

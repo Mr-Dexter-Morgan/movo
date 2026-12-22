@@ -12,6 +12,10 @@ use tools::{Kind, TOOLS, Tool};
 
 fn main() -> ExitCode {
     texts::set(texts::windows());
+    // the records are where this copy of Movo keeps them
+    if let Some(exe_dir) = std::env::current_exe().ok().as_deref().and_then(std::path::Path::parent) {
+        records::place::choose(records::place::chosen_in(&records::place::settings_dir(exe_dir).join(records::place::SETTINGS)));
+    }
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     match args.first().map(String::as_str) {
         None | Some("help" | "--help" | "-h") => say(&help()),

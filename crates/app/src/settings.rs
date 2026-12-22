@@ -106,6 +106,10 @@ pub struct Settings {
     pub summary_model: String,
     /// The user's own model file (GGUF) for `gguf` of the catalog; empty: none.
     pub summary_file: String,
+    /// The folder of records, models and kept dictations (`records::place`); empty: the usual places.
+    pub data_dir: String,
+    /// Data folders a finished move left behind: deleted at the next start, before anything is loaded from them.
+    pub data_old: Vec<String>,
     /// Save each dictation's audio and text for diagnostics (`keep`).
     pub keep_dictations: bool,
     /// New versions are looked for once a day and offered (off: only when asked).
@@ -162,6 +166,8 @@ impl Default for Settings {
             records_lang: String::new(),
             summary_model: String::new(),
             summary_file: String::new(),
+            data_dir: String::new(),
+            data_old: Vec::new(),
             keep_dictations: false,
             check_updates: true,
             auto_update: true,
@@ -173,45 +179,8 @@ impl Default for Settings {
     }
 }
 
-/// The folder above `current` of a copy installed by Setup.exe or unpacked from its portable zip (the exe in
-/// `current`, Update.exe beside that folder).
-fn install_root(exe_dir: &Path) -> Option<&Path> {
-    let root = exe_dir.parent()?;
-    (exe_dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("current")) && root.join("Update.exe").is_file()).then_some(root)
-}
-
-/// The settings folder of a copy installed by Setup.exe: `%AppData%\Movo`, which updates, a new Setup run and an
-/// uninstall leave alone (the last two remove the install folder). `MOVO_SETTINGS_DIR` replaces it (checks).
-fn user_dir() -> Option<PathBuf> {
-    std::env::var_os("MOVO_SETTINGS_DIR")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("Movo")))
-}
-
-/// Where the settings file lives for the exe at `exe_dir`: next to it; for a copy installed by Setup.exe, in the
-/// user's own folder (`user_dir`); for one unpacked from the portable zip (`.portable` beside `current`), in the
-/// folder above `current`, which updates keep and which travels with the copy; for a build inside a Cargo `target*`
-/// folder (dev runs), in the folder that holds that `target*` folder (the repository root).
-pub fn dir_for(exe_dir: &Path) -> PathBuf {
-    place(exe_dir, user_dir())
-}
-
-fn place(exe_dir: &Path, user: Option<PathBuf>) -> PathBuf {
-    if let Some(root) = install_root(exe_dir) {
-        return match user {
-            Some(u) if !root.join(".portable").exists() => u,
-            _ => root.to_path_buf(),
-        };
-    }
-    let mut p = exe_dir;
-    while let Some(parent) = p.parent() {
-        if p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("target")) {
-            return parent.to_path_buf();
-        }
-        p = parent;
-    }
-    exe_dir.to_path_buf()
-}
+pub use records::place::settings_dir as dir_for;
+use records::place::install_root;
 
 /// Settings an installed copy kept above `current` before they moved to the user's folder: copied to `to` once,
 /// while `to` does not exist yet, so the first start after the update keeps them. The old file stays (the next Setup
@@ -254,10 +223,14 @@ impl Settings {
         if self.records_lang.is_empty() { &self.lang } else { &self.records_lang }
     }
 
-    /// Where downloaded models are kept: `models` in the settings folder (never the program folder an update
-    /// replaces).
+    /// The data folder chosen (None: the usual places).
+    pub fn data(&self) -> Option<PathBuf> {
+        (!self.data_dir.is_empty()).then(|| PathBuf::from(&self.data_dir))
+    }
+
+    /// Where downloaded models are kept (`records::place::models`; never the program folder an update replaces).
     pub fn models_store(dir: &Path) -> catalog::store::Store {
-        catalog::store::Store::beside_settings(dir)
+        catalog::store::Store::new(records::place::models(dir))
     }
 
     /// Reads `path`; a missing file gives the defaults. Returns the problems found, one line each, in the user's words.
@@ -353,6 +326,8 @@ impl Settings {
                 s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).then(|| s.to_string())
             }),
             summary_file: r.get("summary_file", d.summary_file, |v| v.as_str().map(str::to_string)),
+            data_dir: r.get("data_dir", d.data_dir, |v| v.as_str().map(|s| s.trim().to_string())),
+            data_old: r.get("data_old", d.data_old, |v| v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())),
             records_lang: r.get("records_lang", d.records_lang, |v| {
                 let s = v.as_str()?;
                 if s.trim().is_empty() {
@@ -418,6 +393,8 @@ impl Settings {
             ("records_lang", json!(self.records_lang)),
             ("summary_model", json!(self.summary_model)),
             ("summary_file", json!(self.summary_file)),
+            ("data_dir", json!(self.data_dir)),
+            ("data_old", json!(self.data_old)),
             ("keep_dictations", json!(self.keep_dictations)),
             ("check_updates", json!(self.check_updates)),
             ("auto_update", json!(self.auto_update)),
@@ -799,23 +776,16 @@ mod tests {
     }
 
     #[test]
-    fn dev_builds_use_the_repository_root() {
-        assert_eq!(dir_for(Path::new("F:/r/target/release")), Path::new("F:/r"));
-        assert_eq!(dir_for(Path::new("F:/r/target-portable/release")), Path::new("F:/r"));
-        assert_eq!(dir_for(Path::new("D:/apps/dictation")), Path::new("D:/apps/dictation"));
-    }
-
-    #[test]
     fn installed_copies_keep_settings_outside_the_install_folder() {
         let base = std::env::temp_dir().join(format!("movo-test-installed-{}", std::process::id()));
         let (root, user) = (base.join("movo"), base.join("AppData/Movo"));
         let current = root.join("current");
         std::fs::create_dir_all(current.join("models")).unwrap();
         // a folder named current without Update.exe beside it is an ordinary folder
-        assert_eq!(place(&current, Some(user.clone())), current);
+        assert_eq!(records::place::settings_dir_with(&current, Some(user.clone())), current);
         std::fs::write(root.join("Update.exe"), b"").unwrap();
-        assert_eq!(place(&current, Some(user.clone())), user, "a new Setup run and an uninstall remove the install folder");
-        assert_eq!(place(&current, None), root, "no user folder known: above the program, which updates keep");
+        assert_eq!(records::place::settings_dir_with(&current, Some(user.clone())), user, "a new Setup run and an uninstall remove the install folder");
+        assert_eq!(records::place::settings_dir_with(&current, None), root, "no user folder known: above the program, which updates keep");
         // the model shipped with the program is found from the settings elsewhere
         std::fs::write(current.join("models/m.tzf"), b"").unwrap();
         let s = Settings { model: "models/m.tzf".into(), ..Settings::default() };
@@ -826,7 +796,7 @@ mod tests {
         assert_eq!(s.model_path(&user, &current), user.join("models/m.tzf"));
         // the portable zip keeps them with itself
         std::fs::write(root.join(".portable"), b"").unwrap();
-        assert_eq!(place(&current, Some(user.clone())), root);
+        assert_eq!(records::place::settings_dir_with(&current, Some(user.clone())), root);
         let _ = std::fs::remove_dir_all(&base);
     }
 

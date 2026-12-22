@@ -26,7 +26,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use texts::swap::{Replacements, Swap};
-use settings_window::{Swaps, Summary, SummaryAction, SummaryChange, SummaryLine, SummaryPart, SummaryPoint, SummaryRule, SummaryRules, SummaryRulesView, SummaryState, SummaryView, Agents, AgentsAction, AgentsView, Allowed, Contact, Contacts, Form, Hooks, People, PeopleAction};
+use settings_window::{DataAction, DataFolder, DataState, DataView, Swaps, Summary, SummaryAction, SummaryChange, SummaryLine, SummaryPart, SummaryPoint, SummaryRule, SummaryRules, SummaryRulesView, SummaryState, SummaryView, Agents, AgentsAction, AgentsView, Allowed, Contact, Contacts, Form, Hooks, People, PeopleAction};
 
 /// The program's changelog reader, for the «Що нового» tour.
 #[path = "../../app/src/changelog.rs"]
@@ -179,7 +179,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (sum, playback, choose, people, form) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
-    let (rule, writer) = (asked.clone(), asked.clone());
+    let (rule, writer, dat) = (asked.clone(), asked.clone(), asked.clone());
     let (swaps, agents, back, seen, chosen) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (m1, m2, m3, m4, t1, s1) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
@@ -217,6 +217,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         summary: Box::new(move |k, a| sum.borrow_mut().push(format!("summary {k} {a:?}"))),
         summary_rule: Box::new(move |r| rule.borrow_mut().push(format!("rule {r:?}"))),
         summary_model: Box::new(move |id| writer.borrow_mut().push(format!("summary model {id}"))),
+        data: Box::new(move |a| dat.borrow_mut().push(format!("data {a:?}"))),
         record_delete_audio: Box::new(move |k| r9.borrow_mut().push(format!("delete audio {k}"))),
         model_download: Box::new(move |id| m1.borrow_mut().push(format!("download {id}"))),
         model_cancel: Box::new(move |id| m2.borrow_mut().push(format!("cancel {id}"))),
@@ -262,6 +263,7 @@ fn quiet_hooks() -> Hooks {
         update_apply: Box::new(|| {}),
         open_site: Box::new(|| {}),
         open_dictations: Box::new(|| {}),
+        data: Box::new(|_| {}),
         model_download: Box::new(|_| {}),
         model_cancel: Box::new(|_| {}),
         model_delete: Box::new(|_| {}),
@@ -1951,9 +1953,55 @@ fn main() {
                 asked.borrow_mut().clear();
                 w(|ui| ui.invoke_summary_model_chosen("gguf".into()));
                 ok(*asked.borrow() == ["summary model gguf"], "a file of the user's own is chosen");
-                settings_window::close();
+                w(|ui| ui.set_page(5));
+                settings_window::data_folder(data_view(DataState::Idle, false));
+            }
+            146 => {
+                shot("system-data-folder");
+                ok(w(|ui| ui.global::<DataFolder>().get_path().contains("AppData") && !ui.global::<DataFolder>().get_custom()) == Some(true), "the usual folder, nothing to give back");
+                settings_window::data_folder(data_view(DataState::Ask { cloud: false }, false));
             }
             147 => {
+                shot("data-move-ask");
+                asked.borrow_mut().clear();
+                w(|ui| ui.global::<DataFolder>().invoke_go());
+                ok(*asked.borrow() == [format!("data {:?}", DataAction::Move)], "«Перенести» asks for the move");
+                settings_window::data_folder(data_view(DataState::Ask { cloud: true }, false));
+            }
+            148 => {
+                shot("data-move-cloud");
+                settings_window::data_folder(data_view(DataState::Found, false));
+            }
+            149 => {
+                shot("data-move-found");
+                asked.borrow_mut().clear();
+                w(|ui| ui.global::<DataFolder>().invoke_use_there());
+                ok(*asked.borrow() == [format!("data {:?}", DataAction::Use)], "the data found is used");
+                settings_window::data_folder(data_view(DataState::Moving(42.0), false));
+            }
+            150 => {
+                shot("data-move-progress");
+                ok(w(|ui| ui.global::<DataFolder>().get_state() == 7 && ui.global::<DataFolder>().get_percent() == 42.0) == Some(true), "the copy shows how far it is");
+                asked.borrow_mut().clear();
+                w(|ui| ui.global::<DataFolder>().invoke_stop());
+                ok(*asked.borrow() == [format!("data {:?}", DataAction::Stop)], "«Скасувати» stops the copy");
+                settings_window::data_folder(data_view(DataState::Moved(false), true));
+            }
+            151 => {
+                shot("data-moved");
+                asked.borrow_mut().clear();
+                w(|ui| {
+                    ui.global::<DataFolder>().invoke_seen();
+                    ui.global::<DataFolder>().invoke_back();
+                });
+                ok(*asked.borrow() == [format!("data {:?}", DataAction::Seen), format!("data {:?}", DataAction::Back)], "closed; the usual folder asked back");
+                settings_window::data_folder(data_view(DataState::Failed("D:\\Movo\\records\\a.wav: Відмовлено в доступі.".into()), true));
+            }
+            152 => {
+                shot("data-move-failed");
+                settings_window::close();
+            }
+            155 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });
@@ -1963,6 +2011,21 @@ fn main() {
         }
     });
     slint::run_event_loop_until_quit().unwrap();
+}
+
+/// The data folder as the program tells it: the usual one, or `D:\Movo` after a move.
+fn data_view(state: DataState, moved: bool) -> DataView {
+    let usual = if texts::current() == texts::Lang::En { "C:\\Users\\Olena\\AppData\\Roaming\\Movo" } else { "C:\\Users\\Олена\\AppData\\Roaming\\Movo" };
+    let found = matches!(state, DataState::Found);
+    DataView {
+        path: if moved { "D:\\Movo".into() } else { usual.into() },
+        custom: moved,
+        to: if matches!(state, DataState::Ask { cloud: true }) { usual.replace("AppData\\Roaming", "OneDrive") } else { "D:\\Movo".into() },
+        records: if found { 37 } else { 214 },
+        sizes: if found { ["210 МБ".into(), "2,6 ГБ".into(), String::new(), String::new()] } else { ["1,4 ГБ".into(), "3,2 ГБ".into(), "12 МБ".into(), "4,6 ГБ".into()] },
+        free: "312 ГБ".into(),
+        state,
+    }
 }
 
 /// The promo tours: a scripted pointer, one snapshot per frame.

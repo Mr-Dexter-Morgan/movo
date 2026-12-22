@@ -1,7 +1,7 @@
 """Walks through the built program as a person does: the window's buttons pressed, names typed, the player heard, an
 agent's commands given, calls noticed and recorded. What each step must do is read from the files and the sound.
 
-python -X utf8 tools/check_live.py [--app dist/movo-<version>] [--only records|broken|calls|summary|download]
+python -X utf8 tools/check_live.py [--app dist/movo-<version>] [--only records|broken|calls|summary|data|download]
   [--shots <folder>] [--models <store folder>] [--aloud]
 
 Start it on a desktop nobody sees (desktop-tools' run_hidden.ps1; run_checks.py does): the window is driven by posted
@@ -23,6 +23,8 @@ summary (only with --models, a store holding the downloaded model qwen3.5-4b; th
   the summary of an invented talk is asked on its page, stopped, asked again and kept beside the record with its points
   at lines of the text; the program killed leaves no model running; the real model file is only linked.
 
+data: records, models and dictations moved from Система to a folder chosen in the system's dialog, Movo restarted by itself,
+  the old folders gone, every file the same byte for byte, movo-cli reads the moved records; then moved to another folder.
 download (only with --only download: about 2.7 GB from the internet): Моделі, Qwen3.5 4B, «Завантажити»; «Скасувати»
   midway leaves nothing behind; downloaded again to the end, it is ready and the summary page offers it; «Видалити»
   removes it.
@@ -66,7 +68,9 @@ g.SelectObject.argtypes = [wt.HDC, wt.HGDIOBJ]
 g.DeleteObject.argtypes = [wt.HGDIOBJ]
 g.GetDIBits.argtypes = [wt.HDC, wt.HBITMAP, wt.UINT, wt.UINT, ctypes.c_void_p, ctypes.c_void_p, wt.UINT]
 u.PrintWindow.argtypes = [wt.HWND, wt.HDC, wt.UINT]
-k.OpenThread.restype = wt.HANDLE
+k.OpenThread.restype = k.OpenProcess.restype = wt.HANDLE
+k.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
+u.GetDlgItem.restype = wt.HWND
 k.SuspendThread.argtypes = k.ResumeThread.argtypes = k.CloseHandle.argtypes = [wt.HANDLE]
 
 # places in the window, pixels at 100 %
@@ -84,6 +88,9 @@ OFFER_YES = (262, 75)
 SUMMARY_TAB, MAKE_SUMMARY, STOP_SUMMARY = (532, 170), (697, 412), (890, 220)
 MODELS_PAGE, QWEN, DOWNLOAD, CANCEL, DELETE_MODEL = (70, 392), (290, 181), (483, 337), (474, 363), (472, 363)
 
+
+# Система: «Змінити…», then «Перенести» and «Гаразд» in the window of the move
+SYSTEM_PAGE, CHANGE_DATA, MOVE_DATA, MOVED_OK = (70, 428), [(752, 266), (565, 270)], (697, 424), (710, 343)
 
 MODELS: Path | None = None
 
@@ -517,6 +524,123 @@ def summary(m: Movo, _tmp: Path):
         os.rmdir(link)  # the link, before the folder goes
 
 
+class Restarted:
+    """The process Movo started itself, found by its exe."""
+
+    def __init__(self, pid: int):
+        self.pid = pid
+
+    def wait(self, timeout: float):
+        h = k.OpenProcess(0x100000, False, self.pid)  # SYNCHRONIZE
+        if h:
+            gone = k.WaitForSingleObject(h, int(timeout * 1000)) == 0
+            k.CloseHandle(h)
+            if not gone:
+                raise subprocess.TimeoutExpired("movo.exe", timeout)
+
+    def poll(self) -> int | None:
+        try:
+            self.wait(0)
+        except subprocess.TimeoutExpired:
+            return None
+        return 0
+
+    def kill(self):
+        subprocess.run(["taskkill", "/F", "/PID", str(self.pid)], capture_output=True, timeout=20)
+
+
+def movo_at(exe: Path, but: int) -> int | None:
+    """The pid of the program at `exe`, other than `but`."""
+    out = subprocess.run(["pwsh", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='movo.exe'\" | ForEach-Object { \"$($_.ProcessId)|$($_.ExecutablePath)\" }"],
+                         capture_output=True, text=True, encoding="utf-8", timeout=30).stdout
+    for line in out.splitlines():
+        pid, _, path = line.partition("|")
+        if path and Path(path) == exe and int(pid) != but:
+            return int(pid)
+    return None
+
+
+def choose_folder(m: Movo, folder: Path) -> bool:
+    """Types `folder` into the system's folder dialog the program opened and presses its button."""
+    dialog = until(lambda: next((h for h in m.windows("#32770") if u.IsWindowVisible(h)), None), 15)
+    if not dialog:
+        return False
+    time.sleep(1)
+    edits = []
+
+    @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+    def each(h, _):
+        name = ctypes.create_unicode_buffer(32)
+        u.GetClassNameW(h, name, 32)
+        if name.value == "Edit" and u.IsWindowVisible(h):
+            edits.append(h)
+        return True
+
+    u.EnumChildWindows(dialog, each, 0)
+    if not edits:
+        return False
+    u.SendMessageW(edits[-1], 0x000C, 0, ctypes.c_wchar_p(str(folder)))  # WM_SETTEXT
+    u.PostMessageW(u.GetDlgItem(dialog, 1), 0x00F5, 0, 0)  # BM_CLICK
+    return bool(until(lambda: not u.IsWindow(dialog), 10))
+
+
+def tree(folder: Path) -> dict[str, bytes]:
+    return {f.relative_to(folder).as_posix(): f.read_bytes() for f in folder.rglob("*") if f.is_file()} if folder.is_dir() else {}
+
+
+def data(m: Movo, tmp: Path):
+    # never the person's own folders: the usual place is in here too
+    m.env["APPDATA"] = str(tmp / "appdata")
+    usual = tmp / "appdata" / "Movo"
+    text = "Привіт, «світ» 'x' \"y\" C:\\нова <b class=\"x\">м'ята</b>"
+    put = {m.records / "2026-12-01_10-00-00" / "meta.json": json.dumps({"started": "2026-12-01T08:00:00Z", "title": text}, ensure_ascii=False).encode(),
+           m.records / "2026-12-01_10-00-00" / "text.md": text.encode(),
+           m.records / "access.json": b'{"version": 1, "on": true, "categories": {}, "people": {}, "limits": {}}',
+           m.home / "models" / "qwen3.5-4b" / "weights.bin": os.urandom(30 * 2**20),
+           usual / "dictations" / "a.txt": text.encode()}
+    for f, b in put.items():
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b)
+    want = {**{f"records/{n}": b for n, b in tree(m.records).items()}, "models/qwen3.5-4b/weights.bin": put[m.home / "models" / "qwen3.5-4b" / "weights.bin"],
+            "dictations/a.txt": text.encode()}
+    shipped = {n: b for n, b in tree(m.home / "models").items() if not n.startswith("qwen3.5-4b/")}
+    m.start()
+    m.open()
+    m.click(SYSTEM_PAGE)
+    olds = [m.records, m.home / "models" / "qwen3.5-4b", usual / "dictations"]
+    for i, to in enumerate((tmp / "Дані Movo 'x'", tmp / "інша папка")):
+        to.mkdir()
+        m.click(CHANGE_DATA[i])
+        m.check(choose_folder(m, to), f"{i + 1}: a folder is chosen in the system's dialog")
+        time.sleep(1.5)
+        if m.shots and (shot := m.picture()):
+            m.keep(shot, f"data-ask-{i + 1}")
+        old = m.proc.pid
+        m.click(MOVE_DATA)
+        m.check(until(lambda: read(m.home / "movo.json").get("data_dir") == str(to), 60), f"{i + 1}: the settings name the new folder")
+        pid = until(lambda: movo_at(m.home / "movo.exe", old), 40)
+        m.check(pid, f"{i + 1}: Movo starts again by itself")
+        if not pid:
+            return
+        m.proc = Restarted(pid)
+        until(m.window, 20)
+        m.check(until(lambda: read(m.home / "movo.json").get("data_old") == [], 20), f"{i + 1}: nothing is left for a later start")
+        got = tree(to)
+        m.check(all(got.get(n) == b for n, b in want.items()), f"{i + 1}: every file is there byte for byte ({len(want)} files)")
+        m.check(shipped and tree(m.home / "models") == shipped, f"{i + 1}: the model that came with the program stays")
+        m.check(not any(o.exists() for o in olds), f"{i + 1}: the old folders are gone")
+        said = m.cli("list")
+        m.check(said.returncode == 0 and '"total"' in said.stdout, f"{i + 1}: movo-cli reads the moved records")
+        time.sleep(1.5)
+        if m.shots and (shot := m.picture()):
+            m.keep(shot, f"data-moved-{i + 1}")
+        m.click(MOVED_OK)
+        time.sleep(1)
+        if m.shots and (shot := m.picture()):
+            m.keep(shot, f"data-after-{i + 1}")
+        olds = [to / n for n in ("records", "models", "dictations")]
+
+
 def size_of(folder: Path) -> int:
     return sum(f.stat().st_size for f in folder.rglob("*") if f.is_file()) if folder.is_dir() else 0
 
@@ -555,7 +679,7 @@ def download(m: Movo, _tmp: Path):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--app", type=Path, default=ROOT / "dist" / f"movo-{VERSION}")
-    p.add_argument("--only", choices=["records", "calls", "broken", "summary", "download"])
+    p.add_argument("--only", choices=["records", "calls", "broken", "summary", "data", "download"])
     p.add_argument("--models", type=Path)
     p.add_argument("--shots", type=Path)
     p.add_argument("--aloud", action="store_true")
@@ -573,7 +697,7 @@ def main():
         os.environ["MOVO_PLAY_TO"] = SILENT
     outputs = subprocess.run([str(EXAMPLES / "hear.exe"), "--outputs"], capture_output=True, text=True, encoding="utf-8", timeout=20).stdout
     sound = a.aloud or SILENT in outputs
-    for name, part in (("records", records), ("broken", broken), ("calls", calls), ("summary", summary), ("download", download)):
+    for name, part in (("records", records), ("broken", broken), ("calls", calls), ("summary", summary), ("data", data), ("download", download)):
         if name == "download" and a.only != name:
             continue
         if name == "summary" and not MODELS:
@@ -584,6 +708,10 @@ def main():
             try:
                 part(m, tmp)
             finally:
+                # a copy that Movo started itself is ended too
+                if m.proc is None or m.proc.poll() is not None:
+                    pid = movo_at(m.home / "movo.exe", 0)
+                    m.proc = Restarted(pid) if pid else None
                 m.quit()
                 until(lambda: (shutil.rmtree(tmp, ignore_errors=True), not tmp.exists())[1], 30)
                 check_app.check(not tmp.exists(), f"{name}: nothing left behind")

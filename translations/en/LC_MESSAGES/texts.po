@@ -801,3 +801,24 @@ msgstr "Your own model file"
 
 msgid "Це не модель GGUF. Виберіть інший файл."
 msgstr "This is not a GGUF model. Choose another file."
+
+msgid "Папка для даних Movo"
+msgstr "Folder for Movo data"
+
+msgid "{}: це посилання, його не можна перенести"
+msgstr "{}: this is a link and cannot be moved"
+
+msgid "файли весь час змінюються, спробуйте пізніше"
+msgstr "the files keep changing, try again later"
+
+msgid "копія не збігається з файлом"
+msgstr "the copy does not match the file"
+
+msgid "Не вдалося почати перенесення."
+msgstr "Could not start the move."
+
+msgid "Movo переносить дані. Записати розмову можна буде, щойно перенесення закінчиться."
+msgstr "Movo is moving its data. You can record a conversation as soon as the move ends."
+
+msgid "Дані перенесено, але Movo не вдалося запустити знову: {}. Запустіть його самі."
+msgstr "The data was moved, but Movo could not start again: {}. Please start it yourself."

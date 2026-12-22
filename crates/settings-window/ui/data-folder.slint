@@ -1,0 +1,258 @@
+// Where Movo keeps records, models and dictations: the row in Система and the window of a move. The program fills
+// `DataFolder` (`data_folder` in Rust) and answers its callbacks.
+
+import { Palette } from "std-widgets.slint";
+import { Btn } from "controls.slint";
+import { Dialog } from "dialog.slint";
+
+export global DataFolder {
+    in property <string> path;
+    // a folder of the person's own: «Повернути стандартну» is offered
+    in property <bool> custom;
+    // 0 nothing asked, 1 move there, 2 move into a OneDrive folder, 3 Movo data is there, 4 not enough room,
+    // 5 inside the data now, 6 waits until Movo is free, 7 moving, 8 failed, 9 moved
+    in property <int> state;
+    in property <string> to;
+    in property <int> records;
+    // records, models, dictations, all
+    in property <[string]> sizes: ["", "", "", ""];
+    in property <string> free;
+    in property <float> percent;
+    in property <string> why;
+    // after a move: the old folder could not be deleted yet
+    in property <bool> left;
+    callback pick();
+    callback open();
+    callback back();
+    callback go();
+    callback use-there();
+    callback stop();
+    callback seen();
+}
+
+export component DataFolderRow inherits Rectangle {
+    min-height: 52px;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 12px;
+        cross-axis-alignment: center;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: @tr("Де зберігаються дані");
+                wrap: word-wrap;
+            }
+            Text {
+                text: @tr("Записи, моделі й диктовки");
+                color: Palette.foreground.with-alpha(0.65);
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            Text {
+                text: DataFolder.path;
+                font-family: "Cascadia Mono";
+                font-size: 12px;
+                wrap: char-wrap;
+            }
+        }
+        Btn {
+            text: @tr("Змінити…");
+            enabled: DataFolder.state != 6 && DataFolder.state != 7;
+            clicked => { DataFolder.pick(); }
+        }
+        if DataFolder.custom: Btn {
+            text: @tr("Повернути стандартну");
+            enabled: DataFolder.state != 6 && DataFolder.state != 7;
+            clicked => { DataFolder.back(); }
+        }
+        Btn {
+            text: @tr("Відкрити папку");
+            clicked => { DataFolder.open(); }
+        }
+    }
+}
+
+component Dim inherits Text {
+    wrap: word-wrap;
+    font-size: 12px;
+    color: Palette.foreground.with-alpha(0.65);
+}
+
+component Sizes inherits Rectangle {
+    in property <bool> found;
+    background: Palette.foreground.with-alpha(0.05);
+    border-radius: 6px;
+    GridLayout {
+        padding: 10px;
+        spacing-horizontal: 14px;
+        spacing-vertical: 4px;
+        Row {
+            Text { text: @tr("Записи ({})", DataFolder.records); horizontal-stretch: 1; }
+            Text { text: DataFolder.sizes[0]; horizontal-alignment: right; }
+        }
+        Row {
+            Text { text: @tr("Моделі"); }
+            Text { text: DataFolder.sizes[1]; horizontal-alignment: right; }
+        }
+        if !root.found: Row {
+            Text { text: @tr("Диктовки"); }
+            Text { text: DataFolder.sizes[2]; horizontal-alignment: right; }
+        }
+        if !root.found: Row {
+            Text { text: @tr("Разом"); font-weight: 600; }
+            Text { text: DataFolder.sizes[3]; horizontal-alignment: right; font-weight: 600; }
+        }
+    }
+}
+
+component Bar inherits Rectangle {
+    in property <float> percent;
+    height: 6px;
+    border-radius: 3px;
+    clip: true;
+    background: Palette.foreground.with-alpha(0.12);
+    Rectangle {
+        x: 0px;
+        width: parent.width * clamp(root.percent / 100, 0, 1);
+        border-radius: 3px;
+        background: Palette.accent-background;
+        animate width { duration: 250ms; easing: ease-out; }
+    }
+}
+
+export component DataFolderDialog inherits Dialog {
+    property <int> s: DataFolder.state;
+    shown: self.s > 0;
+    panel-width: 560px;
+    fit: true;
+    title: self.s == 1 || self.s == 2 ? @tr("Перенести дані сюди?")
+        : self.s == 3 ? @tr("У цій папці вже є дані Movo")
+        : self.s == 4 ? @tr("Замало місця")
+        : self.s == 5 ? @tr("Виберіть іншу папку")
+        : self.s == 6 ? @tr("Перенесення чекає")
+        : self.s == 7 ? @tr("Переношу дані")
+        : self.s == 8 ? @tr("Не вдалося перенести")
+        : self.s == 9 ? @tr("Дані перенесено")
+        : "";
+    // a move that runs is only stopped by its button
+    close => {
+        if root.s == 6 {
+            DataFolder.stop();
+        } else if root.s != 7 {
+            DataFolder.seen();
+        }
+    }
+    VerticalLayout {
+        spacing: 10px;
+        if (root.s >= 1 && root.s <= 7) || root.s == 9: Text {
+            text: root.s == 9 ? DataFolder.path : DataFolder.to;
+            font-family: "Cascadia Mono";
+            font-size: 12px;
+            wrap: char-wrap;
+        }
+        if root.s == 1 || root.s == 2: Sizes { }
+        if root.s == 1 || root.s == 2: Dim {
+            text: @tr("Вільно на диску: {}", DataFolder.free);
+        }
+        if root.s == 2: Rectangle {
+            background: #7a5d2440;
+            border-color: #7a5d24;
+            border-width: 1px;
+            border-radius: 6px;
+            HorizontalLayout {
+                padding: 10px;
+                Text {
+                    text: @tr("Ця папка синхронізується з OneDrive. Синхронізація посеред запису може пошкодити файли, а моделі займуть місце в хмарі. Краще вибрати папку поза OneDrive.");
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if root.s == 1 || root.s == 2: Text {
+            text: @tr("Стара папка видалиться, коли все буде перевірено на новому місці. Поки дані переносяться, запис і диктування недоступні, потім Movo перезапуститься.");
+            wrap: word-wrap;
+        }
+        if root.s == 3: Sizes { found: true; }
+        if root.s == 3: Text {
+            text: @tr("Movo перезапуститься й працюватиме з ними. Ваші теперішні дані лишаться там, де й зараз.");
+            wrap: word-wrap;
+        }
+        if root.s == 4: Text {
+            text: @tr("Для даних потрібно {}, а на цьому диску вільно {}.", DataFolder.sizes[3], DataFolder.free);
+            wrap: word-wrap;
+        }
+        if root.s == 5: Text {
+            text: @tr("Ця папка всередині теперішньої папки даних.");
+            wrap: word-wrap;
+        }
+        if root.s == 6: Text {
+            text: @tr("Зараз іде запис, обробка або завантаження моделі. Дані перенесуться, щойно все закінчиться.");
+            wrap: word-wrap;
+        }
+        if root.s == 7: Text {
+            text: @tr("Скопійовано {} %", Math.round(DataFolder.percent));
+            accessible-role: text;
+        }
+        if root.s == 7: Bar { percent: DataFolder.percent; }
+        if root.s == 7: Dim {
+            text: @tr("Якщо скасувати, усе лишиться в старій папці.");
+        }
+        if root.s == 8: Text {
+            text: DataFolder.why;
+            wrap: word-wrap;
+        }
+        if root.s == 8: Text {
+            text: @tr("Усе лишилося в старій папці, Movo працює як раніше.");
+            wrap: word-wrap;
+        }
+        if root.s == 9: Text {
+            text: DataFolder.left
+                ? @tr("Тепер вони тут. Стару папку буде видалено під час наступного запуску.")
+                : @tr("Тепер вони тут. Стару папку видалено.");
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            padding-top: 6px;
+            if root.s == 1 || root.s == 2 || root.s == 3: Btn {
+                text: @tr("Скасувати");
+                clicked => { DataFolder.seen(); }
+            }
+            if root.s >= 2 && root.s <= 5: Btn {
+                text: @tr("Інша папка…");
+                clicked => { DataFolder.pick(); }
+            }
+            if root.s == 1: Btn {
+                primary: true;
+                text: @tr("Перенести");
+                clicked => { DataFolder.go(); }
+            }
+            if root.s == 2: Btn {
+                text: @tr("Усе одно перенести");
+                clicked => { DataFolder.go(); }
+            }
+            if root.s == 3: Btn {
+                primary: true;
+                text: @tr("Працювати з цією папкою");
+                clicked => { DataFolder.use-there(); }
+            }
+            if root.s == 6: Btn {
+                text: @tr("Не переносити");
+                clicked => { DataFolder.stop(); }
+            }
+            if root.s == 7: Btn {
+                text: @tr("Скасувати");
+                clicked => { DataFolder.stop(); }
+            }
+            if root.s == 4 || root.s == 5 || root.s == 8 || root.s == 9: Btn {
+                primary: root.s >= 8;
+                text: @tr("Гаразд");
+                clicked => { DataFolder.seen(); }
+            }
+        }
+    }
+}

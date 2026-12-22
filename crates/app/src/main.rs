@@ -9,6 +9,8 @@ mod autostart;
 mod calls;
 mod changelog;
 mod control;
+mod data_move;
+mod data_ui;
 mod keep;
 mod live;
 mod mic_watch;
@@ -60,6 +62,7 @@ fn main() -> ExitCode {
             if let Ok(exe) = std::env::current_exe() {
                 let _ = autostart::RunValue::real().disable(&autostart::command_for(&exe));
                 // no window may be shown here: the user chose in the settings beforehand
+                records::place::choose(records::place::chosen_in(&live::settings_path(&exe)));
                 let _ = recording::on_uninstall(&live::settings_path(&exe), &records::root());
             }
         })
@@ -82,7 +85,10 @@ fn main() -> ExitCode {
         Some("--wav") => {
             win::attach_parent_console();
             let dir = path.parent().map(|d| d.to_path_buf()).unwrap_or_default();
-            return match settings::Settings::load(&path).and_then(|(s, _)| wav_mode::run(&args, &s, &dir)) {
+            return match settings::Settings::load(&path).and_then(|(s, _)| {
+                records::place::choose(s.data());
+                wav_mode::run(&args, &s, &dir)
+            }) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
                     eprintln!("error: {e}");
@@ -93,7 +99,10 @@ fn main() -> ExitCode {
         Some("--record" | "--record-feed" | "--record-live" | "--record-import") => {
             win::attach_parent_console();
             let dir = path.parent().map(|d| d.to_path_buf()).unwrap_or_default();
-            return match settings::Settings::load(&path).and_then(|(s, _)| record_mode::run(&args, &s, &dir)) {
+            return match settings::Settings::load(&path).and_then(|(s, _)| {
+                records::place::choose(s.data());
+                record_mode::run(&args, &s, &dir)
+            }) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
                     eprintln!("error: {e}");
@@ -101,8 +110,15 @@ fn main() -> ExitCode {
                 }
             };
         }
-        None => live::run(&exe, &path, false),
-        Some(updates::BY_HAND) => live::run(&exe, &path, true),
+        None => live::run(&exe, &path, false, false),
+        Some(updates::BY_HAND) => live::run(&exe, &path, true, false),
+        Some(data_ui::MOVED) => {
+            // the copy that moved the data ends first: it holds the one-instance lock
+            if let Some(pid) = args.get(1).and_then(|p| p.parse().ok()) {
+                data_ui::wait_for(pid);
+            }
+            live::run(&exe, &path, false, true)
+        }
         Some(o) => Err(texts::trf("Невідомий параметр {}", &[&o])),
     };
     match r {

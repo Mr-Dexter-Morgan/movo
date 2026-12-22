@@ -5,6 +5,7 @@ mod compare;
 mod folder;
 mod markdown;
 mod pass;
+pub mod place;
 mod people;
 mod progress;
 mod recorder;

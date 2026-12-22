@@ -78,13 +78,9 @@ pub struct Record {
     pub meta: Meta,
 }
 
-/// `MOVO_RECORDS_DIR`, else `%APPDATA%\Movo\records`.
+/// Where recorded conversations are kept (`place::records`).
 pub fn root() -> PathBuf {
-    if let Some(d) = std::env::var_os("MOVO_RECORDS_DIR").filter(|d| !d.is_empty()) {
-        return PathBuf::from(d);
-    }
-    let app_data = std::env::var_os("APPDATA").map_or_else(|| PathBuf::from("."), PathBuf::from);
-    app_data.join("Movo").join("records")
+    crate::place::records()
 }
 
 /// A new folder named by the local start time `YYYY-MM-DD_HH-MM-SS` (`-2`, `-3`… when taken), with its meta.json.
@@ -567,15 +563,6 @@ mod tests {
         assert!(bare.join("meta.json").is_file());
         assert!(open(&r.join("missing"), SystemTime::now()).is_err());
         let _ = std::fs::remove_dir_all(&r);
-    }
-
-    #[test]
-    fn root_follows_the_override() {
-        // SAFETY: tests that read MOVO_RECORDS_DIR run in this one test only.
-        unsafe { std::env::set_var("MOVO_RECORDS_DIR", "C:/x/records") };
-        assert_eq!(root(), PathBuf::from("C:/x/records"));
-        unsafe { std::env::remove_var("MOVO_RECORDS_DIR") };
-        assert!(root().ends_with("Movo\\records") || root().ends_with("Movo/records"), "{}", root().display());
     }
 
     #[test]

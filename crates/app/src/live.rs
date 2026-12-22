@@ -35,7 +35,7 @@ use input::{LearnEvent, LearnLine};
 use pill::{Pill, PillHandle};
 use texts::{tr, trf};
 use settings_window::whatsnew::WhatsNew;
-use settings_window::{AgentsAction, Choice, Form, Hooks, PeopleAction, PlaybackAction, RecordPhase, SummaryAction, SummaryRule, Update};
+use settings_window::{AgentsAction, Choice, DataAction, DataState, Form, Hooks, PeopleAction, PlaybackAction, RecordPhase, SummaryAction, SummaryRule, Update};
 
 enum Event {
     Input(Input, f64),
@@ -119,6 +119,10 @@ enum Event {
     Call(crate::calls::Change),
     /// the call prompt's answer (true: Записати)
     Offer(bool),
+    /// asked about the data folder in Система
+    Data(DataAction),
+    /// the copy of a data move ended
+    DataCopied(Result<(), crate::data_move::Failed>),
 }
 
 /// The tray menu's lines, by the id their choice reports.
@@ -366,13 +370,22 @@ fn listen(s: &Settings, tx: &Sender<Event>) -> Result<Listener, String> {
 }
 
 /// `updated`: started after an update the person asked for, so the window opens.
-pub fn run(exe: &Path, settings_path: &Path, updated: bool) -> Result<(), String> {
+pub fn run(exe: &Path, settings_path: &Path, updated: bool, moved: bool) -> Result<(), String> {
     if !win::single_instance(settings_path) {
         return Err(tr("Movo вже запущено (значок в області сповіщень). Спершу закрийте його: клацніть значок правою кнопкою → Вийти.").into());
     }
     let dir = settings_path.parent().unwrap_or(Path::new(".")).to_path_buf();
-    models_ui::init(&dir);
     let (mut s, bad) = Settings::load(settings_path)?;
+    records::place::choose(s.data());
+    // what a finished move left: removed before anything is loaded from it
+    let left = !s.data_old.is_empty() && {
+        let rest = crate::data_move::remove_old(&s.data_old, &crate::data_move::parts(&dir));
+        s.data_old.clone_from(&rest);
+        let empty = rest.is_empty();
+        save_one(settings_path, move |x| x.data_old = rest);
+        !empty
+    };
+    models_ui::init(&dir);
     summary_model::set(&s.summary_model, &s.summary_file);
     texts::set(texts::from_setting(&s.ui_language));
     if !bad.is_empty() {
@@ -410,9 +423,9 @@ pub fn run(exe: &Path, settings_path: &Path, updated: bool) -> Result<(), String
     Pill::on_conversation_stop(move || {
         let _ = conversation_stop.send(Event::RecordStop);
     });
-    let moved = tx.clone();
+    let dropped = tx.clone();
     Pill::on_conversation_moved(move |x, y| {
-        let _ = moved.send(Event::PillMoved(x, y));
+        let _ = dropped.send(Event::PillMoved(x, y));
     });
     let answer = tx.clone();
     Pill::on_offer(move |yes| {
@@ -429,7 +442,7 @@ pub fn run(exe: &Path, settings_path: &Path, updated: bool) -> Result<(), String
     let control = std::thread::Builder::new()
         .name("control".into())
         .spawn(move || {
-            if let Err(e) = control(s, dir, feed, pill, tx, rx, &exe2, &path2, run_value, cmd, updated)
+            if let Err(e) = control(s, dir, feed, pill, tx, rx, &exe2, &path2, run_value, cmd, updated, moved.then_some(left))
                 && let Ok(mut f) = fail.lock()
             {
                 *f = Some(e);
@@ -461,6 +474,8 @@ fn control(
     run_value: RunValue,
     cmd: String,
     updated: bool,
+    // started to finish a data move: whether its old folder is still there
+    moved: Option<bool>,
 ) -> Result<(), String> {
     let done = Mutex::new(tx.clone());
     let p2 = pill.clone();
@@ -587,8 +602,11 @@ fn control(
     if let Err(e) = c.parts.mic.sync(false) {
         c.parts.show(Show::Failure(trf("Мікрофон не відкрився: {}", &[&e])));
     }
-    if first || updated {
+    if first || updated || moved.is_some() {
         open_settings(&c, &run_value, &cmd, &tx, first);
+    }
+    if moved.is_some() {
+        pill::on_ui(settings_window::show_system);
     }
     if !first {
         c.parts.tray.notice(tr("Диктування запущено"), &tip(&c.parts.s), Some(SETTINGS));
@@ -613,7 +631,7 @@ fn control(
     if !looking.available() {
         show_update(Update::Unavailable);
     }
-    events(&mut c, rx, tx, settings_path, &run_value, &cmd, offer, &looking);
+    events(&mut c, rx, tx, settings_path, &run_value, &cmd, offer, &looking, moved);
     c.parts.records.quit();
     pill::on_ui(settings_window::close);
     pill::on_ui(settings_window::whatsnew::close);
@@ -643,7 +661,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
     let (same_seen, records_model) = (ask(Event::RecordSameSeen, &tx), ask(Event::RecordsModel, &tx));
     let (playback, summary, summary_file, summary_rule) = (tx.clone(), tx.clone(), tx.clone(), tx.clone());
     let summary_model = ask(Event::SummaryModel, &tx);
-    let (check, notes, apply) = (tx.clone(), tx.clone(), tx.clone());
+    let (check, notes, apply, data_tx) = (tx.clone(), tx.clone(), tx.clone(), tx.clone());
     let place = Some(c.parts.window_place.clone());
     let written = replacements::load(dir_of(&c.parts.window_place));
     pill::on_ui(move || {
@@ -734,6 +752,9 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             }),
             open_site: Box::new(open_site),
             open_dictations: Box::new(open_dictations),
+            data: Box::new(move |a| {
+                let _ = data_tx.send(Event::Data(a));
+            }),
             model_download: Box::new(|id| models_ui::start(&id)),
             model_cancel: Box::new(|id| models_ui::cancel(&id)),
             model_delete: Box::new(|id| models_ui::delete(&id)),
@@ -743,6 +764,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             win::error_box(&e);
         }
         settings_window::replacements(written);
+        crate::data_ui::show_again();
         if let Ok(u) = UPDATE_VIEW.lock() {
             settings_window::update_state(env!("CARGO_PKG_VERSION"), &u);
         }
@@ -1174,7 +1196,7 @@ fn show_whatsnew(w: WhatsNew, phase: Option<Arc<Mutex<Phase>>>, tx: Option<Sende
 
 /// Nothing runs that a restart would break.
 fn free(c: &Controller<Live>) -> bool {
-    c.is_idle() && c.parts.records.phase() == Phase::Idle && !c.parts.records.passing() && !c.parts.summaries.busy()
+    c.is_idle() && c.parts.records.phase() == Phase::Idle && !c.parts.records.passing() && !c.parts.summaries.busy() && !crate::data_ui::copying()
 }
 
 /// Has the update applied; true: the program must end now.
@@ -1200,7 +1222,9 @@ fn offer_line(offer: &Mutex<Option<String>>, version: Option<String>) {
 }
 
 #[allow(clippy::too_many_arguments)] // the run's parts, each used here
-fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path: &Path, rv: &RunValue, cmd: &str, offer: Arc<Mutex<Option<String>>>, looking: &updates::Updates) {
+fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path: &Path, rv: &RunValue, cmd: &str, offer: Arc<Mutex<Option<String>>>, looking: &updates::Updates, moved: Option<bool>) {
+    let mut data = crate::data_ui::Data::new(dir_of(&c.parts.window_place));
+    data.show(moved.map_or(DataState::Idle, DataState::Moved));
     // a newer version on offer; `hidden`: found while looking was turned off since, kept for when it is on again
     let mut offered: Option<Offered> = None;
     let mut hidden = false;
@@ -1239,11 +1263,15 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
         if !c.is_idle() || c.parts.records.phase() != Phase::Idle {
             used_at = Instant::now();
         }
+        let copied = tx.clone();
+        data.tick(free(c) && !models_ui::downloading(), move |r| {
+            let _ = copied.send(Event::DataCopied(r));
+        });
         match ev {
             Event::Input(i, t) => {
                 used_at = Instant::now();
-                // dictation is paused while a conversation is recorded or processed
-                if learning.is_none() && c.parts.records.dictation_allowed() {
+                // dictation is paused while a conversation is recorded or processed, and while data moves
+                if learning.is_none() && c.parts.records.dictation_allowed() && !crate::data_ui::copying() {
                     c.input(i, t);
                 }
             }
@@ -1258,6 +1286,9 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     OPEN_SWAPS => pill::on_ui(settings_window::show_swaps),
                     _ => {}
                 }
+            }
+            Event::Menu(RECORD) if crate::data_ui::copying() && c.parts.records.phase() == Phase::Idle => {
+                c.parts.tray.notice(tr("Запис розмови"), tr("Movo переносить дані. Записати розмову можна буде, щойно перенесення закінчиться."), Some(SETTINGS));
             }
             Event::Menu(RECORD) => {
                 let app = if c.parts.records.phase() == Phase::Idle && c.is_idle() { offers.manual() } else { None };
@@ -1336,6 +1367,48 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
             Event::Call(ch) => {
                 let may = may_offer(c);
                 show_offers(c, offers.change(ch, may));
+            }
+            Event::Offer(_) if crate::data_ui::copying() => {}
+            Event::Data(a) => {
+                let next = match a {
+                    DataAction::Pick(to) => {
+                        data.pick(to);
+                        crate::data_ui::Next::Nothing
+                    }
+                    DataAction::Back => {
+                        data.pick(records::place::usual());
+                        crate::data_ui::Next::Nothing
+                    }
+                    DataAction::Move => {
+                        let copied = tx.clone();
+                        data.go(free(c) && !models_ui::downloading(), move |r| {
+                            let _ = copied.send(Event::DataCopied(r));
+                        });
+                        crate::data_ui::Next::Nothing
+                    }
+                    DataAction::Use => data.use_there(),
+                    DataAction::Stop => {
+                        data.stop();
+                        crate::data_ui::Next::Nothing
+                    }
+                    DataAction::Open => {
+                        open_folder(&records::place::data());
+                        crate::data_ui::Next::Nothing
+                    }
+                    DataAction::Seen => {
+                        data.seen();
+                        crate::data_ui::Next::Nothing
+                    }
+                };
+                if moved_away(c, path, next) {
+                    break;
+                }
+            }
+            Event::DataCopied(r) => {
+                let next = data.copied(r);
+                if moved_away(c, path, next) {
+                    break;
+                }
             }
             Event::Offer(yes) => {
                 let may = may_offer(c);
@@ -1693,6 +1766,33 @@ fn record_done(c: &mut Controller<Live>, dir: &Path, r: PassEnd) {
 }
 
 /// Changes one setting in the file as it is now (a hand edit made meanwhile is kept).
+/// Saves where the data is now and starts Movo again; true: this process must end.
+fn moved_away(c: &mut Controller<Live>, path: &Path, next: crate::data_ui::Next) -> bool {
+    let crate::data_ui::Next::Restart { data_dir, old } = next else { return false };
+    c.parts.s.data_dir.clone_from(&data_dir);
+    c.parts.s.data_old.clone_from(&old);
+    save_one(path, move |s| {
+        s.data_dir = data_dir;
+        s.data_old = old;
+    });
+    match std::env::current_exe().map_err(|e| e.to_string()).and_then(|exe| crate::data_ui::restart(&exe)) {
+        Ok(()) => {}
+        Err(e) => win::error_box(&trf("Дані перенесено, але Movo не вдалося запустити знову: {}. Запустіть його самі.", &[&e])),
+    }
+    true
+}
+
+fn open_folder(dir: &Path) {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, w};
+    let _ = std::fs::create_dir_all(dir);
+    // SAFETY: plain call with strings that outlive it.
+    unsafe {
+        ShellExecuteW(None, w!("open"), &HSTRING::from(dir.as_os_str()), None, None, SW_SHOWNORMAL);
+    }
+}
+
 fn save_one(path: &Path, change: impl FnOnce(&mut Settings)) {
     let saved = Settings::load(path).and_then(|(mut s, _)| {
         change(&mut s);

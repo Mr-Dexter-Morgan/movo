@@ -940,3 +940,96 @@ msgstr "As category"
 
 msgid "для підсумків"
 msgstr "for summaries"
+
+msgid "Де зберігаються дані"
+msgstr "Where the data is kept"
+
+msgid "Записи, моделі й диктовки"
+msgstr "Records, models and dictations"
+
+msgid "Повернути стандартну"
+msgstr "Back to the usual one"
+
+msgid "Записи ({})"
+msgstr "Records ({})"
+
+msgid "Диктовки"
+msgstr "Dictations"
+
+msgid "Разом"
+msgstr "Total"
+
+msgid "Перенести дані сюди?"
+msgstr "Move the data here?"
+
+msgid "У цій папці вже є дані Movo"
+msgstr "This folder already holds Movo data"
+
+msgid "Замало місця"
+msgstr "Not enough space"
+
+msgid "Виберіть іншу папку"
+msgstr "Choose another folder"
+
+msgid "Перенесення чекає"
+msgstr "The move is waiting"
+
+msgid "Переношу дані"
+msgstr "Moving the data"
+
+msgid "Не вдалося перенести"
+msgstr "Could not move the data"
+
+msgid "Дані перенесено"
+msgstr "Data moved"
+
+msgid "Вільно на диску: {}"
+msgstr "Free on the disk: {}"
+
+msgid "Ця папка синхронізується з OneDrive. Синхронізація посеред запису може пошкодити файли, а моделі займуть місце в хмарі. Краще вибрати папку поза OneDrive."
+msgstr "OneDrive syncs this folder. Syncing in the middle of a recording can damage files, and the models will take space in the cloud. A folder outside OneDrive is better."
+
+msgid "Стара папка видалиться, коли все буде перевірено на новому місці. Поки дані переносяться, запис і диктування недоступні, потім Movo перезапуститься."
+msgstr "The old folder is deleted once everything is checked in the new place. While the data moves, recording and dictation are unavailable; then Movo restarts."
+
+msgid "Movo перезапуститься й працюватиме з ними. Ваші теперішні дані лишаться там, де й зараз."
+msgstr "Movo will restart and work with it. Your current data stays where it is."
+
+msgid "Для даних потрібно {}, а на цьому диску вільно {}."
+msgstr "The data needs {}, and this disk has {} free."
+
+msgid "Ця папка всередині теперішньої папки даних."
+msgstr "This folder is inside the current data folder."
+
+msgid "Зараз іде запис, обробка або завантаження моделі. Дані перенесуться, щойно все закінчиться."
+msgstr "A recording, processing or model download is running. The data moves as soon as it ends."
+
+msgid "Скопійовано {} %"
+msgstr "Copied {} %"
+
+msgid "Якщо скасувати, усе лишиться в старій папці."
+msgstr "If you cancel, everything stays in the old folder."
+
+msgid "Усе лишилося в старій папці, Movo працює як раніше."
+msgstr "Everything stayed in the old folder; Movo works as before."
+
+msgid "Тепер вони тут. Стару папку буде видалено під час наступного запуску."
+msgstr "It is here now. The old folder will be deleted at the next start."
+
+msgid "Тепер вони тут. Стару папку видалено."
+msgstr "It is here now. The old folder was deleted."
+
+msgid "Інша папка…"
+msgstr "Another folder…"
+
+msgid "Перенести"
+msgstr "Move"
+
+msgid "Усе одно перенести"
+msgstr "Move anyway"
+
+msgid "Працювати з цією папкою"
+msgstr "Use this folder"
+
+msgid "Не переносити"
+msgstr "Don't move"

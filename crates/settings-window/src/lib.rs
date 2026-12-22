@@ -17,6 +17,7 @@ mod agents;
 mod people;
 mod summary;
 mod summary_rules;
+mod data_folder;
 mod swaps;
 mod track;
 pub mod whatsnew;
@@ -24,6 +25,7 @@ pub mod whatsnew;
 pub use agents::{AgentsAction, AgentsView, Allowed, agents, agents_copied};
 pub use summary::{SummaryAction, SummaryChange, SummaryLine, SummaryPart, SummaryPoint, SummaryState, SummaryView, summary};
 pub use summary_rules::{SummaryRule, SummaryRulesView, summary_rules};
+pub use data_folder::{DataAction, DataState, DataView, data_folder};
 pub use swaps::replacements;
 pub use people::{Contact, Contacts, PeopleAction, people};
 
@@ -407,6 +409,8 @@ pub struct Hooks {
     pub open_site: Box<dyn Fn()>,
     /// the folder saved dictations go to
     pub open_dictations: Box<dyn Fn()>,
+    /// the data folder in Система: answer with `data_folder`
+    pub data: Box<dyn Fn(DataAction)>,
     /// Моделі (a model's catalog id): download it, cancel its download, delete it (asked once more in the window);
     /// answer with `models`
     pub model_download: Box<dyn Fn(String)>,
@@ -472,6 +476,7 @@ struct Open {
     swaps: swaps::State,
     summary: summary::State,
     summary_rules: SummaryRulesView,
+    data: DataView,
 }
 
 thread_local! {
@@ -722,6 +727,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     swaps::connect(&ui);
     summary::connect(&ui);
     summary_rules::connect(&ui);
+    data_folder::connect(&ui);
     ui.on_summary_model_chosen(|id| {
         with(|o| (o.hooks.summary_model)(id.into()));
     });
@@ -777,7 +783,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     when_made(&ui);
     let compare_rows: Rc<VecModel<CompareRow>> = Default::default();
     ui.set_compare_rows(compare_rows.clone().into());
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, picks: Default::default(), compare_rows, speakers, lines, rows: vec![], found: None, people: Default::default(), agents: Default::default(), swaps: Default::default(), summary: Default::default(), summary_rules: Default::default() }));
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, picks: Default::default(), compare_rows, speakers, lines, rows: vec![], found: None, people: Default::default(), agents: Default::default(), swaps: Default::default(), summary: Default::default(), summary_rules: Default::default(), data: Default::default() }));
     people(Contacts::default());
     // a new window has no search: one typed in a window closed since no longer holds
     with(|o| (o.hooks.record_search)(String::new()));
@@ -1254,6 +1260,11 @@ pub fn show_settings() {
     });
 }
 
+/// Brings the open window to the Система section.
+pub fn show_system() {
+    with(|o| o.ui.set_page(5));
+}
+
 /// Brings the open window to the Про програму section, which says how the look for updates goes.
 pub fn show_about() {
     with(|o| o.ui.set_page(6));
@@ -1340,6 +1351,28 @@ fn open_dialog(title: &str, kind: &str, types: &str) -> Option<std::path::PathBu
         d.SetTitle(&HSTRING::from(title)).ok()?;
         let opts = d.GetOptions().ok()?;
         d.SetOptions(opts | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM).ok()?;
+        d.Show(owner).ok()?;
+        let item = d.GetResult().ok()?;
+        let p = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let path = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as *const _));
+        path.map(std::path::PathBuf::from)
+    }
+}
+
+/// The folder the person chose (None: cancelled). A modal dialog on the UI thread, owned by the window.
+fn open_folder(title: &str) -> Option<std::path::PathBuf> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
+    use windows::Win32::UI::Shell::{FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH};
+    use windows::core::HSTRING;
+    let owner = owner();
+    // SAFETY: COM calls on this thread with values that outlive them; the returned string is freed once.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        d.SetTitle(&HSTRING::from(title)).ok()?;
+        let opts = d.GetOptions().ok()?;
+        d.SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM).ok()?;
         d.Show(owner).ok()?;
         let item = d.GetResult().ok()?;
         let p = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;

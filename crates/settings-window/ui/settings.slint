@@ -12,7 +12,8 @@ import { Swaps, SwapRow, SwapsPage, WordSwap } from "swaps.slint";
 import { RecordSettings } from "record-settings.slint";
 import { Summary, SummaryRow, SummaryChangeRow, SummaryTabs, SummaryPane } from "summary.slint";
 import { SummaryRules } from "summary-rules.slint";
-export { RecordLine, TrackPart, CompareRow, People, Agents, AgentRule, AgentRecord, Swaps, SwapRow, Summary, SummaryRow, SummaryChangeRow, SummaryRules }
+import { DataFolder, DataFolderRow, DataFolderDialog } from "data-folder.slint";
+export { RecordLine, TrackPart, CompareRow, People, Agents, AgentRule, AgentRecord, Swaps, SwapRow, Summary, SummaryRow, SummaryChangeRow, SummaryRules, DataFolder }
 export { WhatsNewWindow, WhatsNewVersion } from "whatsnew.slint";
 
 // a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed, 4 stopped, 5 waiting for its
@@ -2659,6 +2660,9 @@ export component SettingsWindow inherits Window {
                                             }
                                         }
                                     }
+                                    Card {
+                                        DataFolderRow { }
+                                    }
                                 }
                                 Half {
                                     second: true;
@@ -3005,6 +3009,12 @@ export component SettingsWindow inherits Window {
                     }
                 }
             }
+        }
+        DataFolderDialog {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
         }
         record-settings := RecordSettings {
             x: 0;

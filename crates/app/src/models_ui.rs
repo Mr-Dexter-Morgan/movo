@@ -194,6 +194,11 @@ pub fn refresh() {
     pill::on_ui(move || settings_window::models(&rows, &total, picked));
 }
 
+/// A model is being downloaded.
+pub fn downloading() -> bool {
+    !lock(running()).is_empty()
+}
+
 /// Starts downloading model `id` (nothing when it is downloading already).
 pub fn start(id: &str) {
     let (Some(store), Some(m)) = (store(), catalog::find(id).filter(|m| !m.built_in)) else { return };

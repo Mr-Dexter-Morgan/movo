@@ -11,6 +11,8 @@ export component Dialog inherits Rectangle {
     in-out property <int> tab;
     in property <length> panel-width: 640px;
     in property <length> panel-height: 440px;
+    // as tall as its content needs (panel-height is then ignored)
+    in property <bool> fit;
     callback close();
     changed shown => {
         if root.shown {
@@ -34,7 +36,7 @@ export component Dialog inherits Rectangle {
         property <length> drop: root.shown ? 0px : 12px;
         animate drop { duration: 160ms; easing: ease-out; }
         width: min(root.panel-width, root.width - 32px);
-        height: min(root.panel-height, root.height - 32px);
+        height: min(root.fit ? inside.preferred-height + 74px : root.panel-height, root.height - 32px);
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2 + self.drop;
         background: Palette.background;
