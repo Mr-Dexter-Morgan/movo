@@ -502,7 +502,7 @@ def summary(m: Movo, _tmp: Path):
         m.check(until(lambda: not servers(m), 10), f"the program killed takes the model with it ({pid})")
         m.proc = None
         # a file of the user's own: its program comes with Qwen's, the same file
-        own = MODELS.parent / "models" / "qwen2b.gguf"
+        own = MODELS.parent / "models" / "qwen4b.gguf"
         if own.is_file():
             engine = m.home / "models" / "gguf"
             engine.mkdir()
@@ -516,7 +516,7 @@ def summary(m: Movo, _tmp: Path):
             m.start()
             m.open()
             m.click(FIRST_RECORD, SUMMARY_TAB, MAKE_SUMMARY)
-            m.check(until(made.is_file, 120) and read(made).get("model") == "qwen2b", "a file of the user's own writes it")
+            m.check(until(made.is_file, 120) and read(made).get("model") == "qwen4b", "a file of the user's own writes it")
         else:
             print(f"SKIP a file of the user's own: no {own}")
     finally:
