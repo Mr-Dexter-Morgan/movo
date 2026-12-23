@@ -1,8 +1,9 @@
 """Makes the installer, the updatable portable zip and the update packages of the dictation from the portable folder.
 
-python -X utf8 tools/make_release.py [--version X.Y.Z] [--out dist/releases] [--id ID] [--no-shortcuts]
+python -X utf8 tools/make_release.py [--from <portable folder>] [--version X.Y.Z] [--out dist/releases]
+  [--id ID] [--no-shortcuts]
 
-Takes dist/movo-<version from crates/app/Cargo.toml>/ (made by tools/make_portable.py; run that first) and
+Takes --from, by default dist/movo-<version from crates/app/Cargo.toml>/ (made by tools/make_portable.py; run that first) and
 runs Velopack's vpk (a repository-local dotnet tool, dotnet-tools.json; `dotnet tool restore` installs it) on it.
 Writes into --out, which keeps earlier releases so each new one gets a delta package from the one before:
   <id>-win-Setup.exe           installs for the current user into %LocalAppData%\\<id> (no admin), Start menu shortcut
@@ -55,12 +56,13 @@ def pack(stage: Path, out: Path, ver: str, app_id: str, shortcuts: bool) -> None
 
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument("--from", dest="stage", type=Path, default=ROOT / "dist" / f"movo-{version()}")
     p.add_argument("--version", default=None, help="default: crates/app/Cargo.toml")
     p.add_argument("--out", type=Path, default=ROOT / "dist" / "releases")
     p.add_argument("--id", default=APP_ID)
     p.add_argument("--no-shortcuts", action="store_true")
     a = p.parse_args()
-    stage = ROOT / "dist" / f"movo-{version()}"
+    stage = a.stage.resolve()
     if not (stage / "movo.exe").is_file():
         sys.exit(f"no portable folder at {stage}: run tools/make_portable.py first")
     out = a.out.resolve()

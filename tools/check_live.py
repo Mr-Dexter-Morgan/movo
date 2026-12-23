@@ -1,7 +1,7 @@
 """Walks through the built program as a person does: the window's buttons pressed, names typed, the player heard, an
 agent's commands given, calls noticed and recorded. What each step must do is read from the files and the sound.
 
-python -X utf8 tools/check_live.py [--app dist/movo-<version>] [--only records|broken|calls|summary|data|download|emoji]
+python -X utf8 tools/check_live.py [--app dist/movo-<version>] [--only records|broken|calls|summary|auto|data|stop|download|emoji]
   [--shots <folder>] [--models <store folder>] [--aloud]
 
 Start it on a desktop nobody sees (desktop-tools' run_hidden.ps1; run_checks.py does): the window is driven by posted
@@ -25,6 +25,10 @@ summary (only with --models, a store holding the downloaded model qwen3.5-4b; th
 
 data: records, models and dictations moved from Система to a folder chosen in the system's dialog, Movo restarted by itself,
   the old folders gone, every file the same byte for byte, movo-cli reads the moved records; then moved to another folder.
+stop: a move given up midway by «Скасувати»: the new folder is empty, the old one whole; a move asked for during a recording
+  waits, and goes by itself once the recording is over and written down. The real microphone is open for some seconds.
+auto (only with --models): two recordings without their text; the one of the category chosen for automatic summaries gets
+  text and a summary with no window open, the other only its text.
 download (only with --only download: about 2.7 GB from the internet): Моделі, Qwen3.5 4B, «Завантажити»; «Скасувати»
   midway leaves nothing behind; downloaded again to the end, it is ready and the summary page offers it; «Видалити»
   removes it.
@@ -93,6 +97,7 @@ MODELS_PAGE, QWEN, DOWNLOAD, CANCEL, DELETE_MODEL = (70, 392), (290, 181), (483,
 
 # Система: «Змінити…», then «Перенести» and «Гаразд» in the window of the move
 SYSTEM_PAGE, CHANGE_DATA, MOVE_DATA, MOVED_OK = (70, 428), [(752, 266), (565, 270)], (697, 424), (710, 343)
+STOP_MOVE = (699, 363)
 
 # Текст: «До моделі»; Моделі: the emoji's one
 TEXT_PAGE, TO_MODEL = (70, 225), (870, 91)
@@ -649,6 +654,102 @@ def data(m: Movo, tmp: Path):
         olds = [to / n for n in ("records", "models", "dictations")]
 
 
+def data_stop(m: Movo, tmp: Path):
+    """A move given up midway, then one asked for during a recording."""
+    m.env["APPDATA"] = str(tmp / "appdata")
+    usual, rules = tmp / "appdata" / "Movo", b'{"version": 1, "on": true, "categories": {}, "people": {}, "limits": {}}'
+    (usual / "dictations").mkdir(parents=True)
+    for i in range(12000):  # many small files take long enough to press «Скасувати»
+        (usual / "dictations" / f"{i:05}.txt").write_text(f"слово {i}", encoding="utf-8")
+    (m.records / "access.json").write_bytes(rules)
+    want = {**{f"records/{n}": b for n, b in tree(m.records).items()}, **{f"dictations/{n}": b for n, b in tree(usual / "dictations").items()}}
+    here = lambda: {**{f"records/{n}": b for n, b in tree(m.records).items()}, **{f"dictations/{n}": b for n, b in tree(usual / "dictations").items()}}  # noqa: E731
+    settings = lambda: read(m.home / "movo.json")  # noqa: E731
+    m.start()
+    m.open()
+    old = m.proc.pid
+    to = tmp / "нова папка"
+    to.mkdir()
+
+    m.click(SYSTEM_PAGE, CHANGE_DATA[0])
+    m.check(choose_folder(m, to), "a folder is chosen")
+    time.sleep(1.5)
+    x, y = MOVE_DATA
+    for message, keys in ((0x200, 0), (0x201, 1), (0x202, 0)):  # `click` would wait past the start
+        u.PostMessageW(m.window(), message, keys, y << 16 | x)
+        time.sleep(0.05)
+    began = until(lambda: len(list(to.rglob("*.txt"))) > 100, 20)
+    if m.shots and (shot := m.picture()):
+        m.keep(shot, "data-moving")
+    m.check(began, "the copy runs")
+    m.click(STOP_MOVE)
+    m.check(until(lambda: not any(to.iterdir()), 30), "«Скасувати» midway: the new folder is empty again")
+    time.sleep(1)
+    m.check(here() == want, f"every file is where it was ({len(want)})")
+    m.check(not settings().get("data_dir") and not settings().get("data_old") and m.proc.poll() is None, "Movo goes on with the old folder")
+
+    # during a recording
+    m.menu(5)
+    recs = lambda: [d for d in m.records.iterdir() if (d / "meta.json").is_file()]  # noqa: E731
+    state = lambda: read(recs()[0] / "meta.json").get("state") if recs() else None  # noqa: E731
+    m.check(until(lambda: state() == "recording", 10), "a recording runs")
+    m.open()
+    m.click(SYSTEM_PAGE, CHANGE_DATA[0])
+    m.check(choose_folder(m, to), "a folder is chosen meanwhile")
+    time.sleep(1.5)
+    m.click(MOVE_DATA)
+    time.sleep(3)
+    if m.shots and (shot := m.picture()):
+        m.keep(shot, "data-waiting")
+    m.check(state() == "recording" and not any(to.iterdir()) and not settings().get("data_dir"), "the move waits, the recording goes on")
+    name = recs()[0].name
+    m.menu(5)
+    m.check(until(lambda: settings().get("data_dir") == str(to), 120), "the recording over and written down, the move starts by itself")
+    pid = until(lambda: movo_at(m.home / "movo.exe", old), 40)
+    m.check(pid, "Movo starts again by itself")
+    if not pid:
+        return
+    m.proc = Restarted(pid)
+    until(m.window, 20)
+    until(lambda: settings().get("data_old") == [], 60)
+    got = tree(to)
+    m.check(all(got.get(n) == b for n, b in want.items()), "every file is in the new folder byte for byte")
+    m.check(read(to / "records" / name / "meta.json").get("state") in ("done", "failed"), f"the recording too, finished ({read(to / 'records' / name / 'meta.json').get('state')})")
+    m.check(not m.records.exists() and not (usual / "dictations").exists(), "the old folders are gone")
+
+
+def auto(m: Movo, tmp: Path):
+    """Two recordings a crash left without text: the one of a chosen category gets its summary by itself."""
+    link = m.home / "models" / "qwen3.5-4b"
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(MODELS / link.name)], check=True, capture_output=True)
+    try:
+        _, them = samples(DIALOG / "them.wav")
+        part = save(tmp / "part.wav", them[int(11 * 16000):int(60 * 16000)])
+        silence = save(tmp / "silence.wav", [(i * 7919) % 7 - 3 for i in range(49 * 16000)])
+        (m.records / "people.json").write_text(json.dumps({"version": 1, "next": 3, "categories": [{"id": 1, "name": "Робота"}, {"id": 2, "name": "Дім"}], "people": []}, ensure_ascii=False), encoding="utf-8")
+        (m.records / "summaries.json").write_text(json.dumps({"version": 1, "detailed": False, "categories": [1], "people": {}}), encoding="utf-8")
+        recs = {}
+        for name, category in (("2026-12-19_10-00-00", 1), ("2026-12-19_11-00-00", 2)):
+            rec = recs[category] = m.records / name
+            subprocess.run([str(m.home / "movo.exe"), "--record-feed", str(rec), "--me", str(silence), "--them", str(part), "--keep-audio", "--no-pass", "--lang", "uk"],
+                           env=m.env, capture_output=True, timeout=120)
+            meta = read(rec / "meta.json")
+            (rec / "meta.json").write_text(json.dumps({**meta, "categories": [category]}, ensure_ascii=False), encoding="utf-8")
+        state = lambda c: read(recs[c] / "meta.json").get("state")  # noqa: E731
+        m.check(all(state(c) != "done" for c in recs), "two recordings wait for their text")
+        m.start()
+        m.check(until(lambda: all(state(c) == "done" for c in recs), 180), "both get it, no window open")
+        made = recs[1] / "summary.json"
+        t = time.time()
+        m.check(until(made.is_file, 120), f"the chosen category's gets its summary by itself, {time.time() - t:.0f} s after the text")
+        m.check(made.is_file() and read(made).get("about"), "with what it is about")
+        time.sleep(5)
+        m.check(not (recs[2] / "summary.json").exists() and not servers(m), "the other category's gets none, and no model is left running")
+    finally:
+        m.quit()
+        os.rmdir(link)  # the link, before the folder goes
+
+
 def size_of(folder: Path) -> int:
     return sum(f.stat().st_size for f in folder.rglob("*") if f.is_file()) if folder.is_dir() else 0
 
@@ -723,7 +824,8 @@ def emoji(m: Movo, _tmp: Path):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--app", type=Path, default=ROOT / "dist" / f"movo-{VERSION}")
-    p.add_argument("--only", choices=["records", "calls", "broken", "summary", "data", "download", "emoji"])
+    p.add_argument("--only", choices=["records", "calls", "broken", "summary", "auto", "data", "stop", "download", "emoji"])
+    p.add_argument("--skip", choices=["calls"])
     p.add_argument("--models", type=Path)
     p.add_argument("--shots", type=Path)
     p.add_argument("--aloud", action="store_true")
@@ -741,11 +843,14 @@ def main():
         os.environ["MOVO_PLAY_TO"] = SILENT
     outputs = subprocess.run([str(EXAMPLES / "hear.exe"), "--outputs"], capture_output=True, text=True, encoding="utf-8", timeout=20).stdout
     sound = a.aloud or SILENT in outputs
-    for name, part in (("records", records), ("broken", broken), ("calls", calls), ("summary", summary), ("data", data), ("download", download), ("emoji", emoji)):
+    for name, part in (("records", records), ("broken", broken), ("calls", calls), ("summary", summary), ("auto", auto), ("data", data), ("stop", data_stop), ("download", download), ("emoji", emoji)):
         if name in ("download", "emoji") and a.only != name:
             continue
-        if name == "summary" and not MODELS:
-            print("SKIP the summaries: no --models")
+        if name == a.skip:
+            print(f"SKIP {name}: left out (--skip)", flush=True)
+        elif name in ("summary", "auto") and not MODELS:
+            if a.only in (None, name):
+                print(f"SKIP {name}: no --models")
         elif a.only in (None, name):
             tmp = Path(tempfile.mkdtemp(prefix="movo-live-check-"))
             m = Movo(a.app, tmp, a.shots, sound)
