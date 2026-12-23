@@ -71,7 +71,7 @@ fn screen_states(dir: std::path::PathBuf, suffix: &'static str) {
     // from 1440 wide the pages lay out side by side; with its frame it fits a 1920 × 1080 screen above the taskbar
     const WIDE: (f32, f32) = (1440.0, 800.0);
     // (name, page, listening for a new button, window)
-    const STATES: [(&str, i32, bool, (f32, f32)); 7] = [
+    const STATES: [(&str, i32, bool, (f32, f32)); 8] = [
         ("records", 0, false, WIDE),
         ("button", 1, false, SMALL),
         ("text", 2, false, SMALL),
@@ -79,6 +79,7 @@ fn screen_states(dir: std::path::PathBuf, suffix: &'static str) {
         ("pill", 4, false, (1440.0, 640.0)),
         ("system", 5, false, SMALL),
         ("button-learning", 1, true, SMALL),
+        ("summary", 0, false, WIDE),
     ];
     let at = Rc::new(RefCell::new((0usize, false)));
     let timer = slint::Timer::default();
@@ -94,6 +95,13 @@ fn screen_states(dir: std::path::PathBuf, suffix: &'static str) {
             if page == 0 {
                 show_records_with(2);
                 show_talk();
+            }
+            if page == 0 {
+                settings_window::summary(summary_view(SummaryState::Ready { outdated: false, same: false }, 7));
+                w(|ui| ui.global::<Summary>().set_open(name == "summary"));
+            }
+            if name == "text" {
+                show_models(None);
             }
             w(|ui| ui.set_page(page));
             if learning {
@@ -455,7 +463,7 @@ fn summary_view(state: SummaryState, points: usize) -> SummaryView {
             note: note.into(),
             who: who.into(),
             due: note.split(" · ").nth(1).unwrap_or_default().into(),
-            time: if line > 0 { format!("00:00:{:02}", line * 5) } else { String::new() },
+            time: if line > 0 { format!("00:00:{:02}", 4 + line * 6) } else { String::new() },
             line: (line > 0).then_some(line),
         })
     };

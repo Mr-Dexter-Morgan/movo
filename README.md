@@ -87,6 +87,8 @@ Download Setup.exe or the portable zip with the buttons above or from the [Relea
 
 <img src="docs/screenshots/en/records.png" alt="Recordings: an open conversation with its speakers and the player" width="100%">
 
+<img src="docs/screenshots/en/summary.png" alt="The summary of a conversation: main points, decisions and tasks" width="100%">
+
 <img src="docs/screenshots/en/button.png" alt="Settings: the button" width="68%">
 
 ## Settings

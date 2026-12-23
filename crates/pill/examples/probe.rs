@@ -703,6 +703,8 @@ fn main() {
     let l2 = level.clone();
     let size: f32 = std::env::args().skip_while(|a| a != "--size").nth(1).and_then(|v| v.parse().ok()).unwrap_or(1.0);
     let look = pill::Look { size, emoji: Some(!std::env::args().any(|a| a == "--emoji-off")), ..pill::Look::default() };
+    // the conversation away from its corner: a picture has a margin on every side
+    let look = if std::env::args().any(|a| a == "--screen") { pill::Look { conv_at: Some((0.5, 0.4)), ..look } } else { look };
     let p = pill::Pill::start(Box::new(move || l2.get()), look.clone(), move || s2.set(s2.get() + 1), move || c2.set(c2.get() + 1)).unwrap();
     if let Some(dir) = std::env::args().skip_while(|a| a != "--record").nth(1) {
         let parts = std::env::args().skip_while(|a| a != "--parts").nth(1).unwrap_or_else(|| "offer,conversation".into());

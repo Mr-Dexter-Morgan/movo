@@ -87,6 +87,8 @@ Windows 10 або 11, 64-біт. [Усі випуски](../../releases)
 
 <img src="docs/screenshots/uk/records.png" alt="Записи: відкрита розмова, хто говорить і плеєр" width="100%">
 
+<img src="docs/screenshots/uk/summary.png" alt="Підсумок розмови: головне, рішення й завдання" width="100%">
+
 <img src="docs/screenshots/uk/button.png" alt="Налаштування: кнопка" width="68%">
 
 ## Налаштування

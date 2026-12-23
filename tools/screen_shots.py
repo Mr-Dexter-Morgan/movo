@@ -5,7 +5,7 @@ python -X utf8 tools/screen_shots.py [--lang uk|en|both] [--pages all] [--only s
 
 Takes the screen for about a minute: covers every monitor with a plain backdrop window, then shows the settings window
 on screen (show.exe --screen, active, at 200,150; the pages that lay out side by side in a wide window, and the open
-conversation of "records", in a wide one: the sizes are in show.rs screen_states) state by state and the pill (probe.exe --screen, let into screen
+conversation of "records" and "summary", in a wide one: the sizes are in show.rs screen_states) state by state and the pill (probe.exe --screen, let into screen
 capture) at recording, processing, success, failure, the call prompt (offer) and a conversation being recorded. Each
 state is cut from the screen with a margin around the window, its corners rounded, and saved as <out>/<lang>/<page>.png
 and <out>/pill/<lang>/<state>.png (the pill's texts are in that language too). Before each picture the backdrop goes right under the window, and the picture is refused
@@ -31,7 +31,7 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "target" / "release" / "examples"
-README_PAGES = ("records", "button", "text", "pill")
+README_PAGES = ("records", "summary", "button", "text", "pill")
 # in the order probe.rs --screen shows them; the call prompt is a window of its own
 PILL_STATES = ("recording", "processing", "success", "failure", "offer", "conversation")
 BACKDROP = "#c9ced6"  # plain light grey: the dark windows and their shadow stand out on it
@@ -200,9 +200,9 @@ class Backdrop:
         self.pump(0.2)
 
     def under(self, h):
-        """Right under `h` again: a window activated since the last picture (above a topmost pill too) is covered."""
+        """Right under `h` again: a window activated since the last picture, or always on top, is covered."""
         flags = 0x0001 | 0x0002 | 0x0010  # NOSIZE | NOMOVE | NOACTIVATE
-        u.SetWindowPos(h, 0, 0, 0, 0, 0, flags)  # HWND_TOP
+        u.SetWindowPos(h, -1, 0, 0, 0, 0, flags)  # HWND_TOPMOST: over other programs' always-on-top windows too
         u.SetWindowPos(self.hwnd, h, 0, 0, 0, 0, flags)
         self.pump(0.3)
 
@@ -245,7 +245,7 @@ def main():
     p.add_argument("--out", type=Path, default=ROOT / "docs" / "screenshots")
     a = p.parse_args()
     # in the order show.rs --screen goes through them (screen_states there)
-    states = ["records", "button", "text", "microphone", "pill", "system", "button-learning"]
+    states = ["records", "button", "text", "microphone", "pill", "system", "button-learning", "summary"]
     wanted = set(states) if a.pages == "all" else set(a.pages.split(","))
     langs = ["uk", "en"] if a.lang == "both" else [a.lang]
     tmp = Path(tempfile.mkdtemp(prefix="movo-screen-shots-"))
