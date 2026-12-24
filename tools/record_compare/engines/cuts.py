@@ -31,4 +31,6 @@ def of(cut: str, x, stream: str, folder) -> list[tuple[float, float]]:
     if cut != "lines":
         return quiet(x, float(cut))
     lines = re.findall(r"<!-- movo-time (\d+) (\d+) -->\r?\n`[\d:]+` \*\*(.+?):", (folder / "record.md").read_text(encoding="utf-8"))
+    if not lines:
+        raise SystemExit("Старий запис без часу реплік: оберіть іншу довжину шматків")
     return [(int(a) / 1000, int(b) / 1000) for a, b, who in lines if (who == "Я") == (stream == "me")]

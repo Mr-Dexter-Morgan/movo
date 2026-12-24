@@ -157,7 +157,7 @@ def run_jobs() -> None:
                     running.clear()
                 print(job["record"], job["text"], said.strip()[-1500:], flush=True)
                 if r.returncode and not job.get("stopped"):
-                    why = {124: "Не завершено: спрацювала межа часу", 137: f"Забракло пам'яті: межа {way['mem_mb']} МБ"}.get(r.returncode, "Помилка, подробиці у вікні програми")
+                    why = {124: "Не завершено: спрацювала межа часу", 137: f"Забракло пам'яті: межа {way['mem_mb']} МБ"}.get(r.returncode) or next((x for x in said.splitlines() if x.startswith("Старий запис")), "Помилка, подробиці у вікні програми")
         except Exception as e:  # the queue goes on whatever one run does
             why = f"Помилка: {e}"
         with wake:
