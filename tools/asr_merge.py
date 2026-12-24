@@ -19,7 +19,7 @@ SURE = [0, .5, .7, .8, .9, .95, .98, 1.01]
 def main() -> int:
     out, stored, *dialogs = sys.argv[1:]
     dialogs = dialogs or ["uk-mixed", "uk-women", "uk-d2", "uk-d3", "uk-d4", "uk-d5"]
-    total, all_, swaps = 0, dict.fromkeys(SURE, 0), dict.fromkeys(SURE, 0)
+    total, vote, all_, swaps = 0, 0, dict.fromkeys(SURE, 0), dict.fromkeys(SURE, 0)
     for d in dialogs:
         old = Path(stored, f"{d}.jsonl").read_text(encoding="utf-8").splitlines()
         new = Path(out, f"{d}-whisper-uk.jsonl").read_text(encoding="utf-8").splitlines()
@@ -27,25 +27,29 @@ def main() -> int:
         both = Path(out, f"{d}.jsonl")
         both.write_text("\n".join(of("parakeet-uk-int8") + new + of("tinyasr")) + "\n", encoding="utf-8", newline="\n")
         refs, hyp, _ = load(Path("samples/dialog", d), both)
-        sure = {o["line"]: [(x, q) for t, q in o["words"] for x in words(t)] for o in map(json.loads, new)}
-        for i, ref in enumerate(refs):
-            total += len(ref)
-            w = sure.get(i, [])
-            net = align([[x] for x in hyp["parakeet-uk-int8"].get(i, [])], [x for x, _ in w])
-            for th in SURE:
-                said, k = [], 0
-                for a, b in net:
-                    q = 0
-                    if b is not GAP:
-                        q, k = w[k][1], k + 1
-                    pick = b if b is not GAP and q >= th else a
-                    swaps[th] += pick != a
-                    if pick is not GAP:
-                        said.append(pick)
-                all_[th] += edits(ref, said)
+        every = lambda m: [x for i in range(len(refs)) for x in hyp[m].get(i, [])]
+        ref = [x for r in refs for x in r]
+        total += len(ref)
+        # over the whole call: Whisper's times put words at a line's edge into the neighbour (0.159 by lines, 0.090 whole)
+        w = [(x, q) for o in map(json.loads, new) for t, q in o["words"] for x in words(t)]
+        net = align([[x] for x in every("parakeet-uk-int8")], [x for x, _ in w])
+        for th in SURE:
+            said, k = [], 0
+            for a, b in net:
+                q = 0
+                if b is not GAP:
+                    q, k = w[k][1], k + 1
+                pick = b if b is not GAP and q >= th else a
+                swaps[th] += pick != a
+                if pick is not GAP:
+                    said.append(pick)
+            all_[th] += edits(ref, said)
+        two = [b if b == c else a for a, b, c in align([list(r) for r in net], every("tinyasr"))]
+        vote += edits(ref, [x for x in two if x is not GAP])
     print("Whisper's word taken when it is this sure: WER (words changed)")
     for th in SURE:
         print(f"  {th}: {all_[th] / total:.3f} ({swaps[th]})")
+    print(f"Parakeet's word unless Whisper and tinyasr agree on another: {vote / total:.3f}")
     return 0
 
 
