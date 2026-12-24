@@ -3,7 +3,7 @@ cuts by itself."""
 import subprocess
 from pathlib import Path
 
-OPTIONS = [{"key": "langs", "label": "Мови", "choices": [["uk", "українська"], ["uk-en", "українська й англійська"]]}]
+OPTIONS = [{"key": "langs", "label": "Мови", "choices": [["uk", "українська"], ["uk-ru", "українська й російська"], ["uk-en", "українська й англійська"]]}]
 
 
 def words(model: dict, options: dict, folder: Path, streams: dict):
