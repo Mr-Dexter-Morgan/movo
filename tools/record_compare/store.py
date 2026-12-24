@@ -6,6 +6,7 @@ Data (texts of private calls, the marks) stay outside the repository: MOVO_COMPA
   marks/<record>.json          [{stream, a, b, before, after, left, right, verdict, truths}]
 Records are only read: MOVO_RECORDS_DIR, else %APPDATA%/Movo/records.
 """
+import bisect
 import importlib
 import json
 import os
@@ -30,6 +31,14 @@ def record(rid: str) -> Path:
     if not re.fullmatch(r"[0-9_-]+", rid) or not (records_dir() / rid).is_dir():
         sys.exit(f"no such record: {rid}")
     return records_dir() / rid
+
+
+def lines(rid: str) -> dict[str, list[float]]:
+    """When the lines of the record begin, by stream."""
+    out: dict[str, list[float]] = {n: [] for n in STREAMS}
+    for t, who in re.findall(r"<!-- movo-time (\d+) \d+ -->\r?\n`[\d:]+` \*\*(.+?):", (record(rid) / "record.md").read_text(encoding="utf-8")):
+        out["me" if who == "Я" else "them"].append(int(t) / 1000)
+    return {n: sorted(t) for n, t in out.items()}
 
 
 def models() -> dict:
@@ -142,9 +151,10 @@ def align(l: list, r: list) -> list[tuple]:
     return out[::-1]
 
 
-def rows(l: list, r: list, stream: str) -> tuple[list, list]:
-    """Rows to show and the places that differ: a row is [time, [part, ...]], a part a string (the same on both sides, as
-    each writes it) or the number of a place."""
+def rows(l: list, r: list, stream: str, starts: list[float]) -> tuple[list, list]:
+    """Rows to show and the places that differ. A row is a line of the record: [its start, left parts, right parts], a part
+    [text, number of the place or None]. A word stands in the row of its own time, so a side does not move when the other is changed;
+    a place may go over several rows."""
     pairs = align(spoken(l), spoken(r))
     same = [bool(x and y and x[2] == y[2]) for x, y in pairs]
     for i in range(1, len(pairs) - 1):  # one agreed word between two differences belongs to them
@@ -152,27 +162,39 @@ def rows(l: list, r: list, stream: str) -> tuple[list, list]:
             same[i] = False
     at = lambda p: min(w[0] for w in p if w)
     text = lambda ps, k: " ".join(p[k][1] for p in ps if p[k])
-    out, places = [], []
-    i, last = 0, None
+    row = lambda t: max(bisect.bisect_right(starts, t + 0.3) - 1, 0)
+    places, of = [], []
+    i = 0
     while i < len(pairs):
-        t = at(pairs[i])
-        if last is None or t - last > 1.2 or (out[-1][2] > 22 and pairs[i - 1][0] and pairs[i - 1][0][1][-1:] in ".?!"):
-            out.append([t, [], 0])
         j = i + 1
-        if same[i]:
-            out[-1][1].append([pairs[i][0][1], pairs[i][1][1]])
-        else:
+        if not same[i]:
             while j < len(pairs) and not same[j]:
                 j += 1
             part = pairs[i:j]
             end = at(pairs[j]) if j < len(pairs) else at(part[-1]) + 1
             places.append({"stream": stream, "a": min(at(p) for p in part), "b": round(min(end, max(at(p) for p in part) + 1.5), 2),
                            "left": text(part, 0), "right": text(part, 1), "before": text(pairs[max(i - 2, 0):i], 0), "after": text(pairs[j:j + 2], 0)})
-            out[-1][1].append(len(places) - 1)
-        out[-1][2] += j - i
-        last = max(w[0] for w in pairs[j - 1] if w)
+        of += [None if same[i] else len(places) - 1] * (j - i)
         i = j
-    return [o[:2] for o in out], places
+    out = [[t, [], []] for t in starts or [0.0]]
+    for side in (0, 1):
+        now, empty = 0, set()
+        for n, (pair, place) in enumerate(zip(pairs, of)):
+            word = pair[side]
+            if word:
+                now = max(now, row(word[0]))
+            elif place is None or places[place][("left", "right")[side]] or place in empty:
+                continue
+            else:  # nothing said on this side: its sign stands between the words around it
+                empty.add(place)
+                after = next((p[side] for p in pairs[n:] if p[side]), None)
+                now = max(now, min(row(places[place]["a"]), row(after[0]) if after else len(out) - 1))
+            parts = out[now][1 + side]
+            if parts and parts[-1][1] == place:
+                parts[-1][0] += " " + word[1]
+            else:
+                parts.append([word[1] if word else "", place])
+    return [o for o in out if o[1] or o[2]], places
 
 
 def says(words: list, mark: dict) -> bool:

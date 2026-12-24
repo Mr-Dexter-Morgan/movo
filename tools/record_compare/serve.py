@@ -63,11 +63,11 @@ def compare(rid: str, left: str, right: str) -> dict:
     if not {left, right} <= names:
         raise ValueError("no such text")
     texts = {k: store.read(folder / f"{k}.json", {})["words"] for k in names}
-    rows, places = [], []
+    rows, places, starts = [], [], store.lines(rid)
     for n in store.STREAMS:
         if n in texts[left] and n in texts[right]:
-            r, p = store.rows(texts[left][n], texts[right][n], n)
-            rows += [{"t": t, "who": n, "parts": [x if isinstance(x, list) else x + len(places) for x in parts]} for t, parts in r]
+            r, p = store.rows(texts[left][n], texts[right][n], n, starts[n])
+            rows += [{"t": t, "who": n, "sides": [[[w, None if i is None else i + len(places)] for w, i in side] for side in sides]} for t, *sides in r]
             places += p
     rows.sort(key=lambda r: r["t"])
     marks = store.read(store.data_dir() / "marks" / f"{rid}.json", [])
