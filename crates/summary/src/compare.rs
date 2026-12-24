@@ -52,7 +52,7 @@ fn words(s: &str) -> BTreeSet<String> {
 }
 
 /// How much two points are about the same thing; none: they are not.
-fn alike(a: &Point, b: &Point) -> Option<f64> {
+pub(crate) fn alike(a: &Point, b: &Point) -> Option<f64> {
     let (x, y) = (words(&a.text), words(&b.text));
     let shared = 2.0 * x.intersection(&y).count() as f64 / (x.len() + y.len()).max(1) as f64;
     let near = a.at.iter().any(|s| b.at.contains(s));

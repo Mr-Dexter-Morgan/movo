@@ -1,11 +1,12 @@
 //! One summary, quick (the whole talk at once) or detailed: the quick one first, then decisions and tasks again topic by
-//! topic, each checked against its lines. What it was about and what is left open stay from the whole talk: a part of it
+//! topic, each checked against its lines, and what is new among them added. What it was about and what is left open stay from the whole talk: a part of it
 //! cannot tell.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::ask::{self, Heard, Model, Question};
+use crate::compare::alike;
 use crate::{Error, Part, Point, Summary, Talk};
 
 /// Fewer lines than this are asked for at once also when a detailed summary is wanted: apart they lose what they are about.
@@ -214,12 +215,14 @@ fn by_topic(t: &Talk, m: &dyn Model, whole: bool, tell: Tell) -> Result<Summary,
     }
     let mut all = joined(found.iter());
 
+    // the whole talk was before the model when it made the quick ones: they stay, the topics add to them
+    let quick = |p: Part| overall.as_ref().map(|o| o.part(p).clone()).unwrap_or_default();
     let points: Vec<(Part, Point)> = CHECK.into_iter().flat_map(|p| all.part(p).iter().cloned().map(move |x| (p, x))).collect();
-    let so_far = shown(&all);
+    let so_far = overall.clone().unwrap_or_else(|| shown(&all));
     let n = Mutex::new(0);
     let kept = many(points.len(), |i| {
         let (p, x) = &points[i];
-        let r = ask::checked(&quiet(m, &ask::check(t, *p, x))?, t, x);
+        let r = ask::checked(&quiet(m, &ask::check(t, *p, x))?, t, *p, x);
         let mut n = lock(&n);
         *n += 1;
         tell(Shown { step: Step::Checking, percent: percent(WRITTEN, CHECKED, f64::from(*n) / points.len() as f64), so_far: so_far.clone() });
@@ -227,13 +230,22 @@ fn by_topic(t: &Talk, m: &dyn Model, whole: bool, tell: Tell) -> Result<Summary,
     })?;
     for p in CHECK {
         let points = all.part_mut(p);
-        points.clear();
+        *points = quick(p);
+        let quick = points.len();
         for x in kept.iter().filter(|k| k.0 == p).filter_map(|k| k.1.as_ref()) {
             // two notes of one thing may come out of the check the same
-            if !points.iter().any(|o| o.text == x.text && o.at.iter().any(|a| x.at.contains(a))) {
+            let shared = |o: &Point| o.at.iter().any(|a| x.at.contains(a));
+            if let Some(o) = points[..quick].iter_mut().find(|o| alike(o, x).is_some()) {
+                // who and when are seen better from near
+                if !x.who.is_empty() {
+                    (o.who, o.due) = (x.who.clone(), x.due.clone());
+                }
+            } else if !points[..quick].iter().any(|o| shared(o) && o.who == x.who) && !points[quick..].iter().any(|o| o.text == x.text && shared(o)) {
                 points.push(x.clone());
             }
         }
+        let first = |x: &Point| x.at.iter().copied().fold(f64::MAX, f64::min);
+        points.sort_by(|a, b| first(a).total_cmp(&first(b)));
     }
     if whole {
         return Ok(shown(&all));
@@ -296,7 +308,8 @@ mod tests {
             let a = if q.user.contains("into its topics") {
                 format!(r#"{{"topics":[{{"title":"a","start":{first}}},{{"title":"b","start":{}}}]}}"#, first + 50)
             } else if q.user.contains("A note from this part") {
-                format!(r#"{{"proof":"","ok":{},"note":{{"text":"checked"}}}}"#, !q.user.contains("wrong"))
+                let kind = if q.user.contains("wrong") { "shown or explained" } else { "agreed by them" };
+                format!(r#"{{"proof":"","yes":{},"kind":"{kind}","note":{{"text":"checked"}}}}"#, if first == 1 { 2 } else { first + 6 })
             } else if q.user.contains("noted as open") {
                 r#"{"open":[2]}"#.into()
             } else if q.user.contains("Notes of the parts") {
@@ -335,7 +348,7 @@ mod tests {
         let s = make(&long(200), &m, true, &|s| lock(&steps).push(s.percent)).unwrap();
         assert_eq!((m.count("into its topics"), m.count("A note from"), m.count("noted as open"), m.count("Notes of the parts")), (1, 6, 0, 0));
         assert!(s.detailed && s.about == "p1");
-        assert_eq!(s.decisions.iter().map(|d| (d.text.as_str(), d.at[0])).collect::<Vec<_>>(), [("checked", 0.0), ("checked", 500.0)]);
+        assert_eq!(s.decisions.iter().map(|d| (d.text.as_str(), d.at[0])).collect::<Vec<_>>(), [("right 1", 0.0), ("wrong 1", 0.0), ("right too 1", 0.0), ("checked", 500.0)], "the quick ones stay, a topic adds what is new and true");
         assert_eq!(s.questions.iter().map(|q| q.text.as_str()).collect::<Vec<_>>(), ["q 1"]);
         let p: Vec<u8> = steps.into_inner().unwrap().into_iter().flatten().collect();
         assert!(p.is_sorted() && p.last() == Some(&95), "{p:?}");

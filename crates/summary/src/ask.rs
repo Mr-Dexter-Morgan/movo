@@ -29,6 +29,9 @@ pub trait Model: Sync {
 
 const DECISIONS: &str = "List what was finally agreed. If they changed their mind, only the last decision. Leave out proposals nobody agreed to, matters put off, and how something works, was shown or is done already.";
 const TASKS: &str = "List the work somebody promised or agreed to do after the talk. who: the one who does it, the name exactly as in the text; due: when, in the words of the talk, or empty. Leave out jokes and vague wishes.";
+/// For one task seen from near. A speaker may be called «Я», the same word everybody says about themselves. In the
+/// question for all points it makes the model write «Я виправить» and find more that is not there.
+const WHO: &str = "who: the one who does it, by the name before the colon. Whoever says \"I will\" (\"я зроблю\") is the one whose line it is; whoever is told or asked to do it is the other person. due: when, in the words of the talk, or empty.";
 const QUESTIONS: &str = "List the matters left undecided, to come back to.";
 const LINES: &str = "lines: the numbers of the lines where it is said. If there is nothing, give an empty list.";
 
@@ -105,9 +108,20 @@ pub(crate) fn starts(answer: &str, from: usize, to: usize) -> Vec<usize> {
     out
 }
 
+/// Lines shown before and after a point that is checked.
+const AROUND: usize = 5;
+
+/// What a noted point turns out to be; only the first kind stays. Asked for by name: to a plain yes or no a small model
+/// says yes to nearly everything.
+fn kinds(p: Part) -> &'static [&'static str] {
+    match p {
+        Part::Tasks => &["promised or agreed to be done after the talk", "done during the talk", "shown or explained", "a wish or a joke", "not said"],
+        _ => &["agreed by them", "shown or explained", "done already", "only proposed or put off", "not said"],
+    }
+}
+
 /// One point again, with only the lines around it.
 pub(crate) fn check(t: &Talk, p: Part, x: &Point) -> Question {
-    const AROUND: usize = 5;
     let at: Vec<usize> = lines_of(t, x);
     let (first, mut last) = (at.iter().min().copied().unwrap_or(0), at.iter().max().copied().unwrap_or(0));
     if last - first > 30 {
@@ -118,25 +132,42 @@ pub(crate) fn check(t: &Talk, p: Part, x: &Point) -> Question {
         n["who"] = json!(t.lines.iter().find(|l| l.key == x.who).map_or("", |l| &l.name));
         n["due"] = json!(x.due);
     }
+    let mut f = vec![("proof", json!({ "type": "string" }))];
+    let yes = if p == Part::Decisions {
+        f.push(("yes", json!({ "type": "integer" })));
+        "yes: the number of the line where another person says yes to it, 0 if nobody does. It is agreed only if one person offers a choice and another accepts it; somebody telling how a thing works or what they do now is not. "
+    } else {
+        ""
+    };
+    let who = if p == Part::Tasks { format!("{WHO} ") } else { String::new() };
+    f.extend([("kind", json!({ "enum": kinds(p) })), ("note", obj(note(t, p)))]);
     Question {
         system: system(t),
         user: format!(
-            "{}\n\nA note from this part of the talk, kind \"{}\": {n}\n{} First give the words of the talk that prove the note. ok: true only if they fully do. Then the note corrected by the talk. {}",
+            "{}\n\nA note from this part of the talk: {n}\nproof: the words of the talk the note comes from. {yes}kind: what these words really are. Then the note corrected by the talk. {who}{}",
             t.numbered(first.saturating_sub(AROUND), last + AROUND + 1),
-            p.key().trim_end_matches('s'),
-            rules(p),
             write_in(t)
         ),
-        schema: obj(vec![("proof", json!({ "type": "string" })), ("ok", json!({ "type": "boolean" })), ("note", obj(note(t, p)))]),
+        schema: obj(f),
         max_tokens: 500,
     }
 }
 
 /// The point as the check left it; none when the talk does not say it. An answer that cannot be read changes nothing.
-pub(crate) fn checked(answer: &str, t: &Talk, x: &Point) -> Option<Point> {
+pub(crate) fn checked(answer: &str, t: &Talk, p: Part, x: &Point) -> Option<Point> {
     let Ok(v) = serde_json::from_str::<Value>(answer) else { return Some(x.clone()) };
-    if v["ok"] == false {
+    if v["kind"].as_str().is_some_and(|k| k != kinds(p)[0]) {
         return None;
+    }
+    // the line of the yes is checked here, not believed: it has to be near and another person's
+    if p == Part::Decisions && t.names().len() > 1 {
+        let at = lines_of(t, x);
+        let yes = v["yes"].as_u64().and_then(|n| (n as usize).checked_sub(1)).filter(|n| at.iter().any(|a| a.abs_diff(*n) <= AROUND));
+        let mut who = at.iter().copied().chain(yes).filter_map(|n| t.lines.get(n)).map(|l| &l.key);
+        let one = who.next();
+        if yes.is_none() || who.all(|k| Some(k) == one) {
+            return None;
+        }
     }
     let mut out = x.clone();
     if let Some(s) = v["note"]["text"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
@@ -357,9 +388,17 @@ pub(crate) mod tests {
     fn a_check_drops_what_is_not_said_and_keeps_what_it_cannot_judge() {
         let t = talk(&[("Я", "a"), ("Оля", "b")]);
         let x = Point { text: "t".into(), who: "speaker:1".into(), at: vec![10.0], ..Default::default() };
-        assert_eq!(checked("cut off", &t, &x), Some(x.clone()));
-        assert_eq!(checked(r#"{"proof":"","ok":false,"note":{"text":"t"}}"#, &t, &x), None);
-        let c = checked(r#"{"proof":"b","ok":true,"note":{"text":"T","who":"Оля","due":""}}"#, &t, &x).unwrap();
+        assert_eq!(checked("cut off", &t, Part::Tasks, &x), Some(x.clone()));
+        for (p, stays) in [(Part::Tasks, "promised or agreed to be done after the talk"), (Part::Decisions, "agreed by them")] {
+            for k in kinds(p) {
+                assert_eq!(checked(&format!(r#"{{"proof":"","yes":1,"kind":"{k}","note":{{"text":"t"}}}}"#), &t, p, &x).is_some(), *k == stays, "{k}");
+            }
+        }
+        for (yes, stays) in [("1", true), ("2", false), ("0", false), ("40", false), ("null", false)] {
+            let a = format!(r#"{{"proof":"","yes":{yes},"kind":"agreed by them","note":{{"text":"t"}}}}"#);
+            assert_eq!(checked(&a, &t, Part::Decisions, &x).is_some(), stays, "a yes in line {yes} to what is said in line 2");
+        }
+        let c = checked(r#"{"proof":"b","kind":"promised or agreed to be done after the talk","note":{"text":"T","who":"Оля","due":""}}"#, &t, Part::Tasks, &x).unwrap();
         assert_eq!((c.text.as_str(), c.who.as_str()), ("T", "speaker:2"));
     }
 
