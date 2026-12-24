@@ -2,7 +2,7 @@
 
 python -X utf8 tools/run_record.py [--names uk-mixed,uk-women,uk-mixed-echo]
     [--model F:/Models/stt/tinyasr/en-ru-uk.tzf] [--emb 3dspeaker-campp-vox] [--threshold 0.75] [--threads 4]
-    [--mem 3072] [--time 600] [--feed [--realtime]] [--no-pass] [--out results.md]
+    [--records-model <the pass's own model>] [--mem 3072] [--time 600] [--feed [--realtime]] [--no-pass] [--out results.md]
 
 For each name, copies samples/dialog/<name>/me.wav and them.wav into a fresh record folder under a temporary
 directory, runs target/release/movo.exe --record on it under guarded-run (memory and time limits, below-normal
@@ -40,6 +40,7 @@ def main() -> int:
     ap.add_argument("--feed", action="store_true")
     ap.add_argument("--realtime", action="store_true")
     ap.add_argument("--no-pass", action="store_true")
+    ap.add_argument("--records-model", default="", help="tinyasr or parakeet-uk (from models/parakeet-uk of this repository; a peak near 300 MB means it was not found and tinyasr ran)")
     ap.add_argument("--out")
     a = ap.parse_args()
     if not a.model:
@@ -64,7 +65,7 @@ def main() -> int:
             cmd = ["pwsh", "-NoProfile", "-File", str(GUARD), "-MemMB", a.mem, "-TimeSec", a.time, "--",
                    str(EXE), *how, "--model", a.model, "--lang", "uk",
                    "--seg", str(MODELS / "segmentation.onnx"), "--emb", str(MODELS / f"{a.emb}.onnx"),
-                   "--threshold", a.threshold, "--threads", a.threads]
+                   "--threshold", a.threshold, "--threads", a.threads, *(["--records-model", a.records_model] if a.records_model else [])]
             p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                creationflags=subprocess.BELOW_NORMAL_PRIORITY_CLASS)
             out = p.stdout + p.stderr

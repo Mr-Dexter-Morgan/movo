@@ -16,6 +16,17 @@ from check_record import words  # noqa: E402
 SURE = [0, .5, .7, .8, .9, .95, .98, 1.01]
 
 
+def sure_words(o: dict) -> list[tuple[str, float]]:
+    """The line's words with how sure Whisper is of each: it cuts some words into pieces («будь», «-який»), so they come from
+    the line's text, each with the least sure of its pieces."""
+    sure = [q for t, q in o["words"] for _ in "".join(words(t))]
+    out, k = [], 0
+    for x in words(o["text"]):
+        out.append((x, min(sure[k:k + len(x)], default=0)))
+        k += len(x)
+    return out
+
+
 def main() -> int:
     out, stored, *dialogs = sys.argv[1:]
     dialogs = dialogs or ["uk-mixed", "uk-women", "uk-d2", "uk-d3", "uk-d4", "uk-d5"]
@@ -31,7 +42,7 @@ def main() -> int:
         ref = [x for r in refs for x in r]
         total += len(ref)
         # over the whole call: Whisper's times put words at a line's edge into the neighbour (0.159 by lines, 0.090 whole)
-        w = [(x, q) for o in map(json.loads, new) for t, q in o["words"] for x in words(t)]
+        w = [x for o in map(json.loads, new) for x in sure_words(o)]
         net = align([[x] for x in every("parakeet-uk-int8")], [x for x, _ in w])
         for th in SURE:
             said, k = [], 0
