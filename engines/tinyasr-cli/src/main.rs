@@ -10,6 +10,7 @@
 //! 320 ms pieces as from a microphone (streaming pass plus re-decodes of the open sentence).
 //! --vad earshot: earshot VAD (file mode: speech marks, live: the session's VAD); none: all audio counts as speech.
 //! Default: earshot.
+//! --words: file mode, each file once and raised as a record is; prints only its words, one a line: start s, end s, text (tabs; a "+" before the text: joined to the word before).
 
 use std::process::ExitCode;
 use std::time::Instant;
@@ -26,12 +27,13 @@ struct Args {
     beam: usize,
     threads: usize,
     live: bool,
+    words: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let mut a = Args { model: String::new(), audio: vec![], vad: "earshot".into(), lang: "uk".into(), beam: tinyasr::DEFAULT_BEAM, threads, live: false };
+    let mut a = Args { model: String::new(), audio: vec![], vad: "earshot".into(), lang: "uk".into(), beam: tinyasr::DEFAULT_BEAM, threads, live: false, words: false };
     let mut pos = vec![];
     while let Some(x) = it.next() {
         let mut val = |name: &str| it.next().ok_or(format!("{name} needs a value"));
@@ -44,6 +46,7 @@ fn parse_args() -> Result<Args, String> {
                     o => return Err(format!("--mode must be file or live, not {o}")),
                 }
             }
+            "--words" => a.words = true,
             "--lang" => a.lang = val("--lang")?,
             "--beam" => a.beam = val("--beam")?.parse().map_err(|e| format!("--beam: {e}"))?,
             "--threads" => a.threads = val("--threads")?.parse().map_err(|e| format!("--threads: {e}"))?,
@@ -104,10 +107,7 @@ fn transcribe_live(m: &tinyasr::Models, a: &Args, audio: &[f32]) -> Result<Strin
     Ok(text_of(&words))
 }
 
-fn transcribe(m: &tinyasr::Models, a: &Args, audio: &[f32]) -> Result<String, String> {
-    if a.live {
-        return transcribe_live(m, a, audio);
-    }
+fn file_words(m: &tinyasr::Models, a: &Args, audio: &[f32]) -> Vec<tinyasr::Word> {
     let langs: Vec<&str> = a.lang.split(',').collect();
     let t = match a.vad.as_str() {
         "earshot" => {
@@ -116,8 +116,11 @@ fn transcribe(m: &tinyasr::Models, a: &Args, audio: &[f32]) -> Result<String, St
         }
         _ => tinyasr::Transcription::with_speech(m, audio, &vec![true; audio.len().div_ceil(FRAME)], &langs, a.beam),
     };
-    let words: Vec<tinyasr::Word> = t.flatten().collect();
-    Ok(text_of(&words))
+    t.flatten().collect()
+}
+
+fn transcribe(m: &tinyasr::Models, a: &Args, audio: &[f32]) -> Result<String, String> {
+    if a.live { transcribe_live(m, a, audio) } else { Ok(text_of(&file_words(m, a, audio))) }
 }
 
 fn run() -> Result<(), String> {
@@ -130,13 +133,22 @@ fn run() -> Result<(), String> {
         return Err(format!("model has no language {}; it has {:?}", a.lang, m.langs()));
     }
     let mode = if a.live { "live" } else { "file" };
-    println!("engine=tinyasr mode={mode} vad={} beam={} threads={}  load: {:.2}s", a.vad, a.beam, a.threads, t0.elapsed().as_secs_f64());
+    if !a.words {
+        println!("engine=tinyasr mode={mode} vad={} beam={} threads={}  load: {:.2}s", a.vad, a.beam, a.threads, t0.elapsed().as_secs_f64());
+    }
     for path in &a.audio {
         let (audio, rate) = wav::read(path)?;
         let mut rs = resample::Resampler::new(rate, resample::RATE)?;
         let mut audio = rs.push(&audio);
         audio.extend(rs.finish());
         let dur = audio.len() as f64 / 16000.0;
+        if a.words {
+            engine::raise_whole(&mut audio);
+            for w in file_words(&m, &a, &audio) {
+                println!("{:.2}\t{:.2}\t{}{}", w.start, w.end, if w.join { "+" } else { "" }, w.text);
+            }
+            continue;
+        }
         let mut text = String::new();
         for label in ["cold", "warm"] {
             let t0 = Instant::now();
