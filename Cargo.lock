@@ -702,6 +702,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "changelog"
+version = "0.1.0"
+dependencies = [
+ "texts",
+]
+
+[[package]]
 name = "chrono"
 version = "0.4.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2840,6 +2847,7 @@ version = "1.5.0"
 dependencies = [
  "audio",
  "catalog",
+ "changelog",
  "diarize",
  "engine",
  "input 0.1.0",
@@ -4361,6 +4369,7 @@ dependencies = [
 name = "settings-window"
 version = "0.1.0"
 dependencies = [
+ "changelog",
  "slint",
  "slint-build",
  "texts",

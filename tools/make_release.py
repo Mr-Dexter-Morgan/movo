@@ -9,7 +9,8 @@ Writes into --out, which keeps earlier releases so each new one gets a delta pac
   <id>-win-Setup.exe           installs for the current user into %LocalAppData%\\<id> (no admin), Start menu shortcut
   <id>-win-Portable.zip        the same program unpacked anywhere, updating itself
   <id>-<v>-full.nupkg, <id>-<v>-delta.nupkg, releases.win.json, assets.win.json   what installed copies update from
-The packages carry CHANGELOG.md and CHANGELOG.uk.md as their release notes (dist/release-notes.md, made here).
+The packages carry the changelog, every version in both languages, as their release notes (dist/release-notes.md, made
+here by changelog_files.py).
 Publishing them (a GitHub release with these files) is a separate step.
 
 APP_ID never changes once a release is out: installed copies find their updates by it. --id gives checks their own
@@ -22,6 +23,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import changelog_files  # noqa: E402
 from make_portable import ROOT, version  # noqa: E402
 
 APP_ID = "movo"
@@ -33,19 +35,16 @@ ICON = ROOT / "crates" / "app" / "icons" / "app.ico"
 NOTES = ROOT / "dist" / "release-notes.md"
 
 
-def notes() -> Path:
-    """Both changelogs in one file, each after its language marker: an installed copy shows its own language's part
-    in «Що нового» before it updates (crates/app/src/changelog.rs reads it)."""
-    parts = [f"<!-- lang: {lang} -->\n" + (ROOT / name).read_text(encoding="utf-8").strip() + "\n"
-             for lang, name in (("en", "CHANGELOG.md"), ("uk", "CHANGELOG.uk.md"))]
+def notes(ver: str) -> Path:
+    """What an installed copy shows in «Що нового» before it updates."""
     NOTES.parent.mkdir(parents=True, exist_ok=True)
     with open(NOTES, "w", encoding="utf-8", newline="\n") as f:
-        f.write("\n".join(parts))
+        f.write(changelog_files.notes(ver))
     return NOTES
 
 
 def pack(stage: Path, out: Path, ver: str, app_id: str, shortcuts: bool) -> None:
-    cmd = ["dotnet", "vpk", "pack", "--skip-updates", "--yes", "--releaseNotes", notes(),
+    cmd = ["dotnet", "vpk", "pack", "--skip-updates", "--yes", "--releaseNotes", notes(ver),
            "--runtime", "win-x64", "--packId", app_id, "--packVersion", ver, "--packDir", stage, "--mainExe", "movo.exe",
            "--packTitle", TITLE, "--packAuthors", PUBLISHER, "--icon", ICON, "--outputDir", out,
            "--shortcuts", "StartMenuRoot" if shortcuts else ""]

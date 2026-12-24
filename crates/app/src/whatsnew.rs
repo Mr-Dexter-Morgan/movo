@@ -1,10 +1,9 @@
 //! When the «Що нового» window is due and what it lists: after an update from the changelog compiled in, before one
 //! from the notes of the downloaded release.
 
+use changelog::Release;
 use settings_window::whatsnew::{Notes, WhatsNew};
 use texts::Lang;
-
-use crate::changelog::{self, Release};
 
 /// The only release that kept no `last_seen_version`.
 const FIRST_RELEASE: &str = "1.0.0";
@@ -28,7 +27,7 @@ fn notes(rs: &[Release], lang: Lang) -> Vec<Notes> {
 
 /// The window after an update from `from` to `current`; none when the changelog has nothing in between.
 pub fn after(from: &str, current: &str, lang: Lang) -> Option<WhatsNew> {
-    let rs = changelog::between(&changelog::embedded(lang), from, current);
+    let rs = changelog::between(&changelog::embedded(lang, current), from, current);
     (!rs.is_empty()).then(|| WhatsNew { before: false, version: current.into(), from: from.into(), notes: notes(&rs, lang) })
 }
 
@@ -65,7 +64,23 @@ mod tests {
         assert_eq!(w.notes[0].date, "7 грудня 2026");
         assert!(!w.notes[0].new.is_empty());
         assert!(after("1.1.0", "1.1.0", Lang::En).is_none(), "nothing in between: no window");
-        assert!(after("9.0.0", "9.1.0", Lang::En).is_none(), "a version the file does not know");
+        assert!(after("1.4.1", "1.4.9", Lang::En).is_none(), "versions the changelog does not know");
+    }
+
+    /// An update over every version lists each of them in both languages, and what the next version already has.
+    #[test]
+    fn after_lists_every_version_in_both_languages() {
+        let released = ["1.5.0", "1.4.0", "1.3.0", "1.2.7", "1.2.6", "1.2.5", "1.2.4", "1.2.3", "1.2.2", "1.2.1", "1.2.0", "1.1.1", "1.1.0", "1.0.0"];
+        for lang in [Lang::En, Lang::Uk] {
+            let w = after("0.9.0", "99.0.0", lang).expect("all versions");
+            let dated: Vec<_> = w.notes.iter().filter(|n| !n.date.is_empty()).map(|n| n.name.as_str()).collect();
+            assert!(dated.ends_with(&released), "{dated:?}");
+            let next: Vec<_> = w.notes.iter().filter(|n| n.date.is_empty()).map(|n| n.name.as_str()).collect();
+            assert!(next.is_empty() || (next == ["99.0.0"] && w.notes[0].name == "99.0.0"), "{next:?}");
+            for item in w.notes.iter().flat_map(|n| n.new.iter().chain(&n.fixed)) {
+                assert!(!item.is_empty() && !item.starts_with(['★', '⚠', '-']), "{item}");
+            }
+        }
     }
 
     #[test]
@@ -83,8 +98,8 @@ mod tests {
 
     #[test]
     fn before_reads_notes_as_make_release_packs_them() {
-        // tools/make_release.py: each changelog after its marker
-        let notes = format!("<!-- lang: en -->\n{}\n<!-- lang: uk -->\n{}", include_str!("../../../CHANGELOG.md").trim(), include_str!("../../../CHANGELOG.uk.md").trim());
+        // tools/changelog_files.py: each language after its marker
+        let notes = format!("<!-- lang: en -->\n# What's new in Movo\n\n{}\n<!-- lang: uk -->\n# Що нового в Movo\n\n{}", changelog::released(Lang::En).trim(), changelog::released(Lang::Uk).trim());
         let (uk, en) = (before(&notes, "1.0.0", "1.1.0", Lang::Uk), before(&notes, "1.0.0", "1.1.0", Lang::En));
         assert_eq!(uk.notes.len(), 1);
         assert_eq!(uk.notes[0].new.len(), en.notes[0].new.len());

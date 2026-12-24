@@ -28,10 +28,6 @@ use std::time::Duration;
 use texts::swap::{Replacements, Swap};
 use settings_window::{DataAction, DataFolder, DataState, DataView, Swaps, Summary, SummaryAction, SummaryChange, SummaryLine, SummaryPart, SummaryPoint, SummaryRule, SummaryRules, SummaryRulesView, SummaryState, SummaryView, Agents, AgentsAction, AgentsView, Allowed, Contact, Contacts, Form, Hooks, People, PeopleAction};
 
-/// The program's changelog reader, for the «Що нового» tour.
-#[path = "../../app/src/changelog.rs"]
-#[allow(dead_code)]
-mod changelog;
 use slint::platform::Key;
 use slint::{ComponentHandle, Model};
 use slint::winit_030::WinitWindowAccessor;
@@ -2701,10 +2697,10 @@ mod tour {
         use settings_window::whatsnew::{self, Hooks, Notes, WhatsNew};
         use news::*;
         let lang = texts::current();
-        let all = super::changelog::embedded(lang);
-        let notes = super::changelog::between(&all, FROM, TO)
+        let all = changelog::embedded(lang, TO);
+        let notes = changelog::between(&all, FROM, TO)
             .into_iter()
-            .map(|r| Notes { date: super::changelog::date_label(&r.date, lang), name: r.version, new: r.new, fixed: r.fixed })
+            .map(|r| Notes { date: changelog::date_label(&r.date, lang), name: r.version, new: r.new, fixed: r.fixed })
             .collect();
         let w = WhatsNew { before: true, version: TO.into(), from: FROM.into(), notes };
         whatsnew::open(w, Hooks { stand: Box::new(Default::default), update: Box::new(|| {}) }, false).unwrap();

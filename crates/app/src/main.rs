@@ -7,7 +7,6 @@
 
 mod autostart;
 mod calls;
-mod changelog;
 mod control;
 mod data_move;
 mod data_ui;

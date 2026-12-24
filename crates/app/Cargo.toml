@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 velopack = "=1.2.161"
 texts = { path = "../texts" }
+changelog = { path = "../changelog" }
 engine = { path = "../engine" }
 diarize = { path = "../diarize" }
 records = { path = "../records" }

@@ -24,5 +24,8 @@ slint = { version = "=1.19.0", default-features = false, features = [
     "unstable-winit-030",
 ] }
 
+[dev-dependencies]
+changelog = { path = "../changelog" }
+
 [build-dependencies]
 slint-build = "=1.19.0"
