@@ -1,12 +1,13 @@
 """Parakeet int8 on the processor (python with sherpa-onnx + numpy). Model: "model" (folder). Cut: every line of the
-record alone, as Movo does now; each stream at once; or pieces of at most so many seconds, cut in the quietest place of their last third."""
+record alone, as Movo does now; or pieces of at most so many seconds, cut
+in the quietest place of their last third. The exported model has places for 5000 steps of 80 ms: past 400 s it fails."""
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 R = 16000
 OPTIONS = [{"key": "cut", "label": "Шматки", "choices": [["lines", "кожна репліка, як зараз у Movo"], ["10", "до 10 с"], ["20", "до 20 с"], ["30", "до 30 с"],
-                                                             ["60", "до 60 с"], ["120", "до 2 хв"], ["240", "до 4 хв"], ["whole", "уся доріжка"]]}]
+                                                             ["60", "до 60 с"], ["120", "до 2 хв"], ["240", "до 4 хв"], ["390", "до 6,5 хв, найбільше"]]}]
 
 
 def quiet_cuts(x, most: float) -> list[tuple[float, float]]:
@@ -35,5 +36,5 @@ def words(model: dict, options: dict, folder: Path, streams: dict):
         if cut == "lines":
             pieces = [(int(s) / 1000, int(e) / 1000) for s, e, who, _ in lines if (who == "Я") == (n == "me")]
         else:
-            pieces = [(0.0, len(x) / R)] if cut == "whole" else quiet_cuts(x, float(cut))
+            pieces = quiet_cuts(x, float(cut))
         yield n, [[t, w] for p in pieces for t, w in hear(rec, x, *p)]
