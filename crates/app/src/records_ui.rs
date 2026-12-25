@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use records::{Book, Record, State, Who};
-use settings_window::{CompareLine, CompareView, LineChange, Mark, PassCard, RecordView, Row, RowState, Speaker, TextLine};
+use settings_window::{CompareLine, CompareView, LineChange, Mark, PassCard, RecordView, Row, RowState, Speaker, TextLine, WordAsk, WordForm, WordMark};
 use texts::{tr, trf};
 
 use crate::settings::RECORD_FORMATS;
@@ -227,10 +227,14 @@ fn done_note(r: &Record) -> String {
     [same, fallback].into_iter().flatten().collect::<Vec<_>>().join(" ")
 }
 
-/// The record's page; the lines that `query` finds are marked.
-pub fn page(r: &Record, today: (i32, u32, u32), query: &str, book: &Book) -> RecordView {
+/// The record's page; the lines that `query` finds are marked. `known`: the words the user writes their own way; none:
+/// the doubtful words are not shown.
+pub fn page(r: &Record, today: (i32, u32, u32), query: &str, book: &Book, known: Option<&[String]>) -> RecordView {
     let (_, lines, draft) = records::text(r);
     let hits = records::hits(&r.meta, &lines, query);
+    // nothing is asked of a draft, of a record in work or while a text is to be chosen
+    let sure = draft || r.unfinished() || records::is_waiting(r);
+    let unsure = known.filter(|_| !sure).map(|k| records::doubts::shown(&lines, &records::doubts::load(r), k)).unwrap_or_default();
     let minutes = (r.meta.duration_s / 60.0).round().max(1.0) as u64;
     let when = when(r, today);
     let mut heard: Vec<Who> = lines.iter().map(|l| l.who).collect();
@@ -264,6 +268,16 @@ pub fn page(r: &Record, today: (i32, u32, u32), query: &str, book: &Book) -> Rec
         voices: r.meta.voices,
         details: details(r, heard.len()),
         compare: compare(r, &lines),
+        asks: unsure
+            .groups
+            .iter()
+            .map(|g| WordAsk {
+                forms: g.forms.iter().map(|(heard, keys, everyday)| WordForm { heard: heard.clone(), keys: keys.clone(), everyday: *everyday }).collect(),
+                at: g.at as f32,
+                known: g.known.clone(),
+                above: g.asked(),
+            })
+            .collect(),
         categories: book.categories_of(&r.meta),
         own_categories: r.meta.categories.is_some(),
         speakers: heard
@@ -293,6 +307,7 @@ pub fn page(r: &Record, today: (i32, u32, u32), query: &str, book: &Book) -> Rec
                 speaker: records::speaker_key(l.who),
                 text: l.text.clone(),
                 hit,
+                words: unsure.marks.iter().filter(|m| m.line == index).map(|m| WordMark { range: m.range.clone(), key: m.key.clone(), heard: m.heard.clone(), at: m.at as f32, ask: m.group }).collect(),
             })
             .collect(),
     }
@@ -353,7 +368,7 @@ mod tests {
     }
 
     fn page(r: &Record, today: (i32, u32, u32), query: &str) -> RecordView {
-        super::page(r, today, query, &Book::default())
+        super::page(r, today, query, &Book::default(), Some(&[]))
     }
 
     #[test]
@@ -370,11 +385,11 @@ mod tests {
         book.remove_person(gone);
         let row = &super::rows(&[r.clone()], records::today(), &PassesNow::default(), &book)[0];
         assert_eq!((row.people.clone(), row.categories.clone()), (vec![known], vec![2]));
-        let p = super::page(&r, records::today(), "", &book);
+        let p = super::page(&r, records::today(), "", &book, None);
         assert_eq!(p.speakers.iter().map(|s| (s.name.as_str(), s.person, s.named)).collect::<Vec<_>>(), [("Олена", Some(known), true), ("Петро", None, true)]);
         assert_eq!((p.categories, p.own_categories), (vec![2], false));
         records::set_categories(&mut r, Some(vec![])).unwrap();
-        let p = super::page(&r, records::today(), "", &book);
+        let p = super::page(&r, records::today(), "", &book, None);
         assert_eq!((p.categories, p.own_categories), (vec![], true));
         let _ = std::fs::remove_dir_all(&d);
     }

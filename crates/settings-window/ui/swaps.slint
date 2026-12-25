@@ -16,6 +16,7 @@ export struct SwapRow {
 export global Swaps {
     in-out property <bool> dictation;
     in-out property <bool> records;
+    in-out property <bool> ask;
     in property <[SwapRow]> rows;
     // why the list could not be read
     in property <string> broken;
@@ -293,6 +294,11 @@ export component SwapsPage inherits VerticalLayout {
                             Switch {
                                 text: @tr("Замінювати в нових записах розмов");
                                 on <=> Swaps.records;
+                                toggled => { Swaps.switched(); }
+                            }
+                            Switch {
+                                text: @tr("Питати про слова, у яких Movo не впевнений");
+                                on <=> Swaps.ask;
                                 toggled => { Swaps.switched(); }
                             }
                         }

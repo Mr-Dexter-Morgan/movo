@@ -35,7 +35,7 @@ use input::{LearnEvent, LearnLine};
 use pill::{Pill, PillHandle};
 use texts::{tr, trf};
 use settings_window::whatsnew::WhatsNew;
-use settings_window::{AgentsAction, Choice, DataAction, DataState, Form, Hooks, PeopleAction, PlaybackAction, RecordPhase, SummaryAction, SummaryRule, Update};
+use settings_window::{AgentsAction, Choice, DataAction, DataState, Form, Hooks, PeopleAction, PlaybackAction, RecordPhase, SummaryAction, SummaryRule, Update, WordAnswer};
 
 enum Event {
     Input(Input, f64),
@@ -103,6 +103,8 @@ enum Event {
     Agents(AgentsAction),
     /// the words written the user's way: the whole list after a change
     Replacements(texts::swap::Replacements),
+    /// (record key, what the user said of words Movo is not sure of)
+    RecordWords(String, WordAnswer),
     /// a record's name before an agent's
     RecordTitleBack(String),
     /// the user has seen that a record processed again has the same text
@@ -678,6 +680,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
     let (stop, delete_audio) = (ask(Event::RecordStopPass, &tx), ask(Event::RecordDeleteAudio, &tx));
     let (choose, toggle, rename, save, retry, import) = (tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone());
     let (retitle, search, people, agents, swaps) = (tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone());
+    let words = tx.clone();
     let title_back = ask(Event::RecordTitleBack, &tx);
     let (same_seen, records_model) = (ask(Event::RecordSameSeen, &tx), ask(Event::RecordsModel, &tx));
     let (playback, summary, summary_file, summary_rule) = (tx.clone(), tx.clone(), tx.clone(), tx.clone());
@@ -756,6 +759,9 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             replacements: Box::new(move |list| {
                 let _ = swaps.send(Event::Replacements(list));
             }),
+            record_words: Box::new(move |key, answer| {
+                let _ = words.send(Event::RecordWords(key, answer));
+            }),
             record_title_back: title_back,
             record_note_seen: same_seen,
             records_model,
@@ -813,7 +819,8 @@ fn book(root: &std::path::Path) -> records::Book {
 type Page = Option<(settings_window::RecordView, settings_window::SummaryView)>;
 
 fn page(c: &Controller<Live>, r: Option<&records::Record>, book: &records::Book) -> Page {
-    r.map(|r| (records_ui::page(r, records::today(), &c.parts.query, book), summary_view(c, r)))
+    let known = replacements::known(dir_of(&c.parts.window_place));
+    r.map(|r| (records_ui::page(r, records::today(), &c.parts.query, book, known.as_deref()), summary_view(c, r)))
 }
 
 fn summary_view(c: &Controller<Live>, r: &records::Record) -> settings_window::SummaryView {
@@ -985,6 +992,23 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
                 c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e, Some(OPEN_SWAPS));
             }
             c.swaps = replacements::dictation(dir_of(&c.parts.window_place));
+            // what is asked about in the open record depends on them
+            if c.parts.shown.is_some() {
+                refresh_records(c);
+            }
+        }
+        Event::RecordWords(key, answer) => {
+            let answer = match answer {
+                WordAnswer::Write { keys, write } => records::doubts::Answer::Write { keys, write },
+                WordAnswer::Leave(keys) => records::doubts::Answer::Leave(keys),
+                WordAnswer::Back(key) => records::doubts::Answer::Back(key),
+            };
+            if let Some(r) = records_ui::find(&root, &key)
+                && let Err(e) = records::doubts::answer(&r, &answer)
+            {
+                c.parts.tray.notice(tr("Не вдалося виправити запис"), &e, Some(OPEN));
+            }
+            refresh_records(c);
         }
         Event::RecordSameSeen(key) => {
             if let Some(mut r) = records_ui::find(&root, &key)
@@ -1404,7 +1428,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     pill::on_ui(move || settings_window::records_found(Some(keys)));
                 }
             }
-            ev @ (Event::RecordOpen(_) | Event::RecordPlayback(..) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::Summary(..) | Event::SummaryRule(_) | Event::RecordChoose(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..) | Event::People(_) | Event::Agents(_) | Event::Replacements(_) | Event::RecordTitleBack(_) | Event::RecordSameSeen(_) | Event::RecordsChanged) => {
+            ev @ (Event::RecordOpen(_) | Event::RecordPlayback(..) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::Summary(..) | Event::SummaryRule(_) | Event::RecordChoose(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..) | Event::People(_) | Event::Agents(_) | Event::Replacements(_) | Event::RecordWords(..) | Event::RecordTitleBack(_) | Event::RecordSameSeen(_) | Event::RecordsChanged) => {
                 record_asked(c, ev, &tx);
             }
             Event::RecordFormat(i) => {

@@ -2,6 +2,7 @@
 
 mod access;
 mod compare;
+pub mod doubts;
 mod folder;
 mod markdown;
 mod pass;

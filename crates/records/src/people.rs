@@ -383,7 +383,7 @@ mod tests {
         std::fs::write(r.dir.join("record.md"), to_markdown("T", &[line(1, 1.0, "збірку вчора закінчили"), line(2, 9.0, "тексти візьму на себе")])).unwrap();
         assign(&mut r, "speaker:1", b.person(o)).unwrap();
         assign(&mut r, "speaker:2", b.person(a)).unwrap();
-        let new = crate::New { markdown: to_markdown("T", &[line(2, 1.0, "збірку вчора закінчили"), line(1, 9.0, "тексти візьму на себе")]), meta: r.meta.clone() };
+        let new = crate::New { markdown: to_markdown("T", &[line(2, 1.0, "збірку вчора закінчили"), line(1, 9.0, "тексти візьму на себе")]), meta: r.meta.clone(), doubts: vec![] };
         crate::compare::keep(&r, &new).unwrap();
         crate::take(&mut r).unwrap();
         let m = again(&r).meta;

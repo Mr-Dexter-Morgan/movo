@@ -377,6 +377,16 @@ impl Record {
         write_atomic(&self.dir.join("meta.json"), self.meta.to_json().as_bytes())
     }
 
+    /// Runs `work` while no other change of a record runs, in this program or in movo-cli, with the meta as it is on
+    /// disk now. `work` must not change the meta itself.
+    pub(crate) fn alone<T>(&self, work: impl FnOnce(&Meta) -> T) -> Result<T, String> {
+        let _one = META.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _both = crate::shared::Lock::take()?;
+        let path = self.dir.join("meta.json");
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(work(&Meta::from_json(&text).ok_or_else(|| format!("{}: unreadable", path.display()))?))
+    }
+
     /// Changes the meta as it is on disk now (the held copy when the file cannot be read) and writes it; the held
     /// copy becomes the result. Each step changes only its own fields, so the others' changes stay.
     pub fn update_meta(&mut self, change: impl FnOnce(&mut Meta)) -> Result<(), String> {

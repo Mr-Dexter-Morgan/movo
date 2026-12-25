@@ -74,9 +74,9 @@ FAST = [
 FULL = [
     ("release build", low("cargo", "build", "--release", "--workspace", "--examples", "--bins")),
     ("pill window (probe)", hidden(1024, 90, ROOT / "target" / "release" / "examples" / "probe.exe")),
-    ("settings window (show --check)", hidden(1024, 90, ROOT / "target" / "release" / "examples" / "show.exe",
+    ("settings window (show --check)", hidden(1024, 150, ROOT / "target" / "release" / "examples" / "show.exe",
                                               "--check", SNAPSHOTS)),
-    ("settings window in English (show --check --lang en)", hidden(1024, 90, ROOT / "target" / "release" / "examples" / "show.exe",
+    ("settings window in English (show --check --lang en)", hidden(1024, 150, ROOT / "target" / "release" / "examples" / "show.exe",
                                                                  "--check", SNAPSHOTS, "--lang", "en")),
     ("app: tray, menu, close, first start", guarded(2048, 180, *py(ROOT / "tools" / "check_app.py"))),
     ("recognition regression", py(ROOT / "tools" / "check_wav.py")),

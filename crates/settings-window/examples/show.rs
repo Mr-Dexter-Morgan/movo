@@ -26,7 +26,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use texts::swap::{Replacements, Swap};
-use settings_window::{DataAction, DataFolder, DataState, DataView, Swaps, Summary, SummaryAction, SummaryChange, SummaryLine, SummaryPart, SummaryPoint, SummaryRule, SummaryRules, SummaryRulesView, SummaryState, SummaryView, Agents, AgentsAction, AgentsView, Allowed, Contact, Contacts, Form, Hooks, People, PeopleAction};
+use settings_window::{DataAction, DataFolder, DataState, DataView, Swaps, Unsure, Summary, SummaryAction, SummaryChange, SummaryLine, SummaryPart, SummaryPoint, SummaryRule, SummaryRules, SummaryRulesView, SummaryState, SummaryView, Agents, AgentsAction, AgentsView, Allowed, Contact, Contacts, Form, Hooks, People, PeopleAction};
 
 use slint::platform::Key;
 use slint::{ComponentHandle, Model};
@@ -187,7 +187,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (sum, playback, choose, people, form) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (rule, writer, dat) = (asked.clone(), asked.clone(), asked.clone());
-    let (swaps, agents, back, seen, chosen) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
+    let (words, swaps, agents, back, seen, chosen) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (m1, m2, m3, m4, t1, s1) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
         place: None,
@@ -212,6 +212,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         record_rename: Box::new(move |k, s, n| r6.borrow_mut().push(format!("rename {k} {s} [{n}]"))),
         record_retitle: Box::new(move |k, n| t1.borrow_mut().push(format!("retitle {k} [{n}]"))),
         agents: Box::new(move |a| agents.borrow_mut().push(format!("agents {a:?}"))),
+        record_words: Box::new(move |k, a| words.borrow_mut().push(format!("words {k} {a:?}"))),
         replacements: Box::new(move |r| swaps.borrow_mut().push(format!("replacements {r:?}"))),
         record_note_seen: Box::new(move |k| seen.borrow_mut().push(format!("note seen {k}"))),
         records_model: Box::new(move |id| chosen.borrow_mut().push(format!("records model {id}"))),
@@ -252,6 +253,7 @@ fn quiet_hooks() -> Hooks {
         people: Box::new(|_| {}),
         agents: Box::new(|_| {}),
         replacements: Box::new(|_| {}),
+        record_words: Box::new(|_, _| {}),
         record_title_back: Box::new(|_| {}),
         record_note_seen: Box::new(|_| {}),
         records_model: Box::new(|_| {}),
@@ -404,6 +406,9 @@ fn agents_on() -> AgentsView {
 const SECTIONS: [i32; 11] = [0, 8, 9, 1, 2, 10, 3, 4, 5, 7, 6];
 
 /// Where «Збірку» of the sixth line of `record_view`, scrolled to its end, is in a window 960 × 600.
+/// The corrected word of `unsure_view`, and a place in the first line beside it.
+const MARK_AT: (f32, f32) = (675.0, 197.0);
+const BESIDE_MARK: (f32, f32) = (720.0, 177.0);
 const WORD_AT: (f32, f32) = (780.0, 263.0);
 
 /// The rows of «Заміни»: the variants and the right word.
@@ -548,7 +553,7 @@ fn talk_view() -> settings_window::RecordView {
         .enumerate()
         .map(|(i, &(who, text))| {
             let s = 4 + i * 6;
-            TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), start: s as f32, end: (s + 5) as f32, who: names[who].into(), color: who as i32, text: text.into(), speaker: KEYS[who].into(), hit: false }
+            TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), start: s as f32, end: (s + 5) as f32, who: names[who].into(), color: who as i32, text: text.into(), speaker: KEYS[who].into(), hit: false, words: vec![] }
         })
         .collect();
     let speakers = [None, Some(6), Some(4)].into_iter().enumerate().map(|(i, person)| Speaker { key: KEYS[i].into(), name: names[i].into(), color: i as i32, person, named: person.is_some() }).collect();
@@ -561,6 +566,53 @@ fn talk_view() -> settings_window::RecordView {
         details: vec![(texts::tr("Обробка тривала").into(), texts::trf("{} с", &[&14])), (texts::tr("Модель").into(), "Parakeet".into()), (texts::tr("Голоси").into(), "3".into())],
         ..record_view(0)
     }
+}
+
+fn show_rows_of_unsure() {
+    settings_window::replacements(Ok(Default::default()));
+    settings_window::record_page(Some(unsure_view(false)));
+}
+
+/// The talk with words Movo is not sure of; `fixed`: after the first answer.
+fn unsure_view(fixed: bool) -> settings_window::RecordView {
+    use settings_window::{WordAsk, WordForm, WordMark};
+    let mut v = talk_view();
+    v.key = "unsure".into();
+    let en = texts::current() == texts::Lang::En;
+    let texts = if en {
+        ["Look, the client wants a simple лендос, one page.", "Good. Do we put it on versell again?", "Yes, on the same site as the last time.", "If Lindows is simple, I'll be done by Friday."]
+    } else {
+        ["Дивись, клієнт хоче звичайний лендос, одна сторінка.", "Добре. Викладаємо знову на верцель?", "Так, на той самий сайт, що й минулого разу.", "Якщо Lindows простий, то до п'ятниці встигну."]
+    };
+    let second = if en { "versell" } else { "верцель" };
+    let every = if en { "on" } else { "на" };
+    for (l, t) in v.lines.iter_mut().zip(texts) {
+        l.text = t.into();
+    }
+    let mut mark = |line: usize, heard: &str, key: &str, ask: Option<usize>| {
+        let l = &mut v.lines[line];
+        let i = l.text.find(heard).unwrap();
+        let (mut range, mut group) = (i..i + heard.len(), ask);
+        if fixed && ask == Some(0) {
+            l.text.replace_range(range.clone(), "лендінг");
+            (range, group) = (i..i + "лендінг".len(), None);
+        }
+        l.words.push(WordMark { range, key: key.into(), heard: heard.into(), at: l.start + 2.0, ask: group.map(|g| g - usize::from(fixed)) });
+    };
+    mark(0, "лендос", "a", Some(0));
+    mark(1, second, "b", Some(1));
+    mark(2, every, "d", Some(2));
+    mark(3, "Lindows", "c", Some(0));
+    let form = |heard: &str, keys: &[&str], everyday| WordForm { heard: heard.into(), keys: keys.iter().map(|k| k.to_string()).collect(), everyday };
+    v.asks = vec![
+        WordAsk { forms: vec![form("лендос", &["a"], false), form("lindos", &["e"], false), form("Lindows", &["c"], false)], at: 6.0, known: None, above: true },
+        WordAsk { forms: vec![form(second, &["b"], false)], at: 12.0, known: Some("Vercel".into()), above: true },
+        WordAsk { forms: vec![form(every, &["d"], true)], at: 18.0, known: None, above: false },
+    ];
+    if fixed {
+        v.asks.remove(0);
+    }
+    v
 }
 
 /// The people of the sample records.
@@ -623,7 +675,7 @@ fn record_view(n: usize) -> settings_window::RecordView {
             let (key, text) = said[i % said.len()];
             let (name, color) = who(key);
             let s = 4 + i * 7;
-            TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), start: s as f32, end: (s + 5) as f32, who: name.into(), color, text: text.into(), speaker: key.into(), hit: false }
+            TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), start: s as f32, end: (s + 5) as f32, who: name.into(), color, text: text.into(), speaker: key.into(), hit: false, words: vec![] }
         })
         .collect();
     let speakers = ["me", "speaker:1", "speaker:2"].map(|k| Speaker { key: k.into(), name: who(k).0.into(), color: who(k).1, person: None, named: false });
@@ -647,6 +699,7 @@ fn record_view(n: usize) -> settings_window::RecordView {
         lines,
         details: vec![(texts::tr("Обробка тривала").into(), texts::trf("{} хв {} с", &[&3, &20])), (texts::tr("Модель").into(), "Parakeet".into()), (texts::tr("Голоси").into(), "3".into())],
         compare: None,
+        asks: vec![],
         categories: vec![1],
         own_categories: false,
         title_by_agent: false,
@@ -883,7 +936,7 @@ fn main() {
     let scrolled = std::cell::Cell::new(0.0);
     let heard_at = |position| settings_window::PlaybackView { key: OPENED.into(), position, time: String::new(), playing: true, speed: 1, error: String::new() };
     let timer = slint::Timer::default();
-    timer.start(slint::TimerMode::Repeated, Duration::from_millis(300), move || {
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(450), move || {
         let i = *step.borrow();
         *step.borrow_mut() += 1;
         use settings_window::with_window as w;
@@ -1176,7 +1229,7 @@ fn main() {
             32 => {
                 shot("records-settings-text");
                 click(750.0, 194.0);
-                ok(asked.borrow().last().is_some_and(|a| a == "form audio true speakers true"), "a switch there is saved by itself");
+                ok(asked.borrow().last().is_some_and(|a| a == "form audio true speakers true"), &format!("a switch there is saved by itself: {:?}", asked.borrow()));
                 keys(&[&key(Key::Escape)]);
                 ok(w(|ui| !ui.get_records_settings() && ui.get_page() == 0) == Some(true), "Esc closes the recording settings");
                 w(|ui| ui.set_records_settings(true));
@@ -1818,7 +1871,7 @@ fn main() {
                     g.invoke_switched();
                     g.set_records(true);
                 });
-                let last = Replacements { dictation: true, records: false, list: vec![Swap { heard: vec!["верцель".into()], write: "Vercel".into() }] };
+                let last = Replacements { dictation: true, records: false, ask: true, list: vec![Swap { heard: vec!["верцель".into()], write: "Vercel".into() }] };
                 ok(asked.borrow().last() == Some(&format!("replacements {last:?}")), &format!("the program gets the list as it is now: {:?}", asked.borrow().last()));
                 let list = |heard: &[&str], write: &str| Swap { heard: heard.iter().map(|h| h.to_string()).collect(), write: write.into() };
                 settings_window::replacements(Ok(Replacements { list: vec![list(&["верцель", "версель", "вер цель"], "Vercel"), list(&["пул реквест", "пул-реквест", "пулреквест", "пул рікваст", "пуль реквест"], "pull request"), list(&["хлода"], "Claude")], ..Default::default() }));
@@ -2033,9 +2086,72 @@ fn main() {
             }
             152 => {
                 shot("data-move-failed");
+                settings_window::data_folder(data_view(DataState::Idle, false));
+                show_rows_of_unsure();
+                w(|ui| ui.set_page(0));
+            }
+            154 => {
+                shot("record-unsure");
+                asked.borrow_mut().clear();
+                w(|ui| ui.global::<Unsure>().set_open(true));
+            }
+            156 => {
+                shot("record-unsure-asked");
+                keys(&["\"", "\\", "л"]);
+                w(|ui| ui.global::<Unsure>().invoke_cut(true, 1));
+                keys(&[&key(Key::Return)]);
+                let said = asked.borrow().clone();
+                let words = settings_window::WordAnswer::Write { keys: vec!["a".into(), "c".into()], write: "\"\\л".into() };
+                ok(said.first().is_some_and(|a| a.ends_with(&format!("{words:?}"))) && said.last().is_some_and(|a| a.starts_with("replacements") && a.contains("лендос") && !a.contains("lindos")), &format!("Enter corrects what is left of the question and keeps it in Заміни: {said:?}"));
+                ok(w(|ui| !ui.global::<Unsure>().get_note().is_empty() && !ui.global::<Unsure>().get_left().is_empty() && !ui.global::<Unsure>().get_open()) == Some(true), "the answer is told and the next question waits");
+                settings_window::record_page(Some(unsure_view(true)));
+            }
+            158 => {
+                shot("record-unsure-done");
+                w(|ui| {
+                    ui.global::<Unsure>().set_note("".into());
+                    ui.global::<Unsure>().set_open(true);
+                });
+                asked.borrow_mut().clear();
+                ok(w(|ui| ui.global::<Unsure>().get_top().known == "Vercel") == Some(true), "then a word like one of the user's");
+            }
+            160 => {
+                shot("record-unsure-known");
+                w(|ui| ui.global::<Unsure>().invoke_leave(true));
+                ok(asked.borrow().len() == 1 && asked.borrow()[0].ends_with(&format!("{:?}", settings_window::WordAnswer::Leave(vec!["b".into()]))), &format!("«Ні» leaves the word: {:?}", asked.borrow()));
+                ok(w(|ui| ui.global::<Unsure>().get_left().is_empty() && ui.global::<Unsure>().get_note().is_empty()) == Some(true), "nothing left to ask");
+            }
+            161 => {
+                asked.borrow_mut().clear();
+                click(MARK_AT.0, MARK_AT.1);
+                ok(w(|ui| ui.get_drop() == "unsure" && ui.global::<Unsure>().get_word().fixed) == Some(true) && asked.borrow().is_empty(), &format!("a click on a corrected word tells what was heard and plays nothing: {:?}", asked.borrow()));
+                shot("record-unsure-word");
+                w(|ui| ui.global::<Unsure>().invoke_back());
+                ok(asked.borrow().len() == 1 && asked.borrow()[0].contains("Back(\"a\")"), &format!("it goes back: {:?}", asked.borrow()));
+                asked.borrow_mut().clear();
+                w(|ui| {
+                    ui.set_drop("".into());
+                    ok(ui.global::<Unsure>().invoke_pick(2, 0), "an everyday word is asked about by a click");
+                    ui.set_drop("unsure".into());
+                });
+            }
+            162 => {
+                shot("record-unsure-everyday");
+                w(|ui| {
+                    ui.global::<Unsure>().set_word_write("на".into());
+                    ui.global::<Unsure>().invoke_keep(false);
+                });
+                ok(asked.borrow().len() == 1 && asked.borrow()[0].contains("[\"d\"]"), &format!("and corrected here only, not in Заміни: {:?}", asked.borrow()));
+                w(|ui| ui.set_drop("".into()));
+            }
+            // the question over the window has gone
+            163 => {
+                asked.borrow_mut().clear();
+                click(BESIDE_MARK.0, BESIDE_MARK.1);
+                ok(asked.borrow().iter().any(|a| a.contains("FromLine")), &format!("a click beside the word plays the line: {:?}", asked.borrow()));
                 settings_window::close();
             }
-            155 => {
+            165 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });
@@ -2816,7 +2932,7 @@ mod tour {
             .enumerate()
             .map(|(i, (key, text))| {
                 let s = 3 + i * 8;
-                TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), start: s as f32, end: (s + 5) as f32, who: who(key).0, color: who(key).1, text: (*text).into(), speaker: (*key).into(), hit: false }
+                TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), start: s as f32, end: (s + 5) as f32, who: who(key).0, color: who(key).1, text: (*text).into(), speaker: (*key).into(), hit: false, words: vec![] }
             })
             .collect();
         let speakers = ["me", "speaker:1", "speaker:2"].map(|k| Speaker { key: k.into(), name: who(k).0, color: who(k).1, person: None, named: false });
@@ -2838,6 +2954,7 @@ mod tour {
             found: String::new(),
             lines,
             compare: None,
+            asks: vec![],
             categories: vec![],
             own_categories: false,
             title_by_agent: false,

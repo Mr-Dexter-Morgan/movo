@@ -13,6 +13,8 @@ const FILE: &str = "new.json";
 pub struct New {
     pub markdown: String,
     pub meta: Meta,
+    /// the words its model was not sure of
+    pub doubts: Vec<crate::doubts::Doubt>,
 }
 
 impl New {
@@ -27,7 +29,7 @@ pub fn waiting(rec: &Record) -> Option<New> {
         return None;
     }
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(rec.dir.join(FILE)).ok()?).ok()?;
-    Some(New { markdown: v["markdown"].as_str()?.to_string(), meta: Meta::from_json(&v["meta"].to_string())? })
+    Some(New { markdown: v["markdown"].as_str()?.to_string(), meta: Meta::from_json(&v["meta"].to_string())?, doubts: crate::doubts::from_json(&v["doubts"]) })
 }
 
 /// Whether a new text waits, without reading it.
@@ -37,7 +39,10 @@ pub fn is_waiting(rec: &Record) -> bool {
 
 pub(crate) fn keep(rec: &Record, new: &New) -> Result<(), String> {
     let meta: serde_json::Value = serde_json::from_str(&new.meta.to_json()).map_err(|e| e.to_string())?;
-    let v = serde_json::json!({ "markdown": new.markdown, "meta": meta });
+    let mut v = serde_json::json!({ "markdown": new.markdown, "meta": meta });
+    if !new.doubts.is_empty() {
+        v["doubts"] = crate::doubts::to_json(&new.doubts);
+    }
     write_atomic(&rec.dir.join(FILE), v.to_string().as_bytes())
 }
 
@@ -46,6 +51,7 @@ pub fn take(rec: &mut Record) -> Result<(), String> {
     let Some(new) = waiting(rec) else { return Ok(()) };
     let (old, lines) = (crate::view::text(rec).1, new.lines());
     let (names, people) = (names_in(&rec.meta, &old, &lines), with_voices(&rec.meta.people, &old, &lines));
+    crate::doubts::replace(rec, &lines, new.doubts)?;
     write_atomic(&rec.dir.join("record.md"), new.markdown.as_bytes())?;
     rec.update_meta(|m| {
         m.names = names;
@@ -78,6 +84,7 @@ pub fn take_some(rec: &mut Record, picks: &[Pick]) -> Result<(), String> {
         .collect();
     let heard: Vec<String> = crate::markdown::heard(&mixed).into_iter().filter(|w| *w != Who::Me).map(crate::view::speaker_key).collect();
     let title = crate::view::parse_markdown(&new.markdown).0;
+    crate::doubts::replace(rec, &mixed, new.doubts)?;
     write_atomic(&rec.dir.join("record.md"), crate::markdown::record_markdown(&title, &mixed).as_bytes())?;
     // a voice only the lines left out had is not in the text
     let there = |k: &String| !k.starts_with("speaker:") || heard.contains(k);
@@ -644,7 +651,7 @@ mod tests {
             std::fs::write(r.dir.join("record.md"), crate::markdown::record_markdown("T", &old)).unwrap();
             r.update_meta(|m| (m.state, m.names, m.people) = (State::Done, meta.names.clone(), meta.people.clone())).unwrap();
             let pass = Meta { model: Some("parakeet-uk".into()), ..r.meta.clone() };
-            keep(&r, &New { markdown: crate::markdown::record_markdown("Нова", &new), meta: pass }).unwrap();
+            keep(&r, &New { markdown: crate::markdown::record_markdown("Нова", &new), meta: pass, doubts: vec![] }).unwrap();
             r
         };
         let mut r = begin();

@@ -20,6 +20,7 @@ mod summary_rules;
 mod data_folder;
 mod swaps;
 mod track;
+mod unsure;
 pub mod whatsnew;
 
 pub use agents::{AgentsAction, AgentsView, Allowed, agents, agents_copied};
@@ -27,6 +28,7 @@ pub use summary::{SummaryAction, SummaryChange, SummaryLine, SummaryPart, Summar
 pub use summary_rules::{SummaryRule, SummaryRulesView, summary_rules};
 pub use data_folder::{DataAction, DataState, DataView, data_folder};
 pub use swaps::replacements;
+pub use unsure::{WordAnswer, WordAsk, WordForm, WordMark};
 pub use people::{Contact, Contacts, PeopleAction, people};
 
 /// What the window shows and gives back. Indices point into the lists; `position`: 0 top left, 1 top centre, 2 top
@@ -157,6 +159,8 @@ pub struct TextLine {
     pub speaker: String,
     /// the search finds it
     pub hit: bool,
+    /// its words Movo is not sure of, and those corrected, in order
+    pub words: Vec<WordMark>,
 }
 
 /// Someone heard in a record, shown as a chip that renames them; `key` is stable («me», «them», «speaker:1» …),
@@ -265,6 +269,8 @@ pub struct RecordView {
     pub details: Vec<(String, String)>,
     /// another pass's text waits for the user to choose one
     pub compare: Option<CompareView>,
+    /// what is asked about the words marked in `lines`
+    pub asks: Vec<WordAsk>,
 }
 
 /// A model on its own disk: what Моделі shows for it and what can be done with it.
@@ -395,6 +401,8 @@ pub struct Hooks {
     pub agents: Box<dyn Fn(AgentsAction)>,
     /// the words written the user's way: the whole list after a change, kept at once
     pub replacements: Box<dyn Fn(texts::swap::Replacements)>,
+    /// (record key, what the user said of words Movo is not sure of)
+    pub record_words: Box<dyn Fn(String, WordAnswer)>,
     /// the record's name before an agent's: answer later, outside the call, with `records` and `record_page`
     pub record_title_back: Box<dyn Fn(String)>,
     /// «Гаразд» on the record's news: answer later, outside the call, with `record_page`
@@ -479,6 +487,7 @@ struct Open {
     people: people::State,
     agents: AgentsView,
     swaps: swaps::State,
+    unsure: unsure::State,
     summary: summary::State,
     summary_rules: SummaryRulesView,
     data: DataView,
@@ -730,6 +739,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     people::connect(&ui);
     agents::connect(&ui);
     swaps::connect(&ui);
+    unsure::connect(&ui);
     summary::connect(&ui);
     summary_rules::connect(&ui);
     data_folder::connect(&ui);
@@ -788,7 +798,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     when_made(&ui);
     let compare_rows: Rc<VecModel<CompareRow>> = Default::default();
     ui.set_compare_rows(compare_rows.clone().into());
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, picks: Default::default(), compare_rows, speakers, lines, rows: vec![], found: None, people: Default::default(), agents: Default::default(), swaps: Default::default(), summary: Default::default(), summary_rules: Default::default(), data: Default::default() }));
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, picks: Default::default(), compare_rows, speakers, lines, rows: vec![], found: None, people: Default::default(), agents: Default::default(), swaps: Default::default(), unsure: Default::default(), summary: Default::default(), summary_rules: Default::default(), data: Default::default() }));
     people(Contacts::default());
     // a new window has no search: one typed in a window closed since no longer holds
     with(|o| (o.hooks.record_search)(String::new()));
@@ -1148,10 +1158,12 @@ pub fn record_page(view: Option<RecordView>) {
                 text: l.text.as_str().into(),
                 speaker: l.speaker.as_str().into(),
                 hit: l.hit,
+                words: unsure::pieces(&l.text, &l.words),
             });
             let lines: Vec<_> = lines.collect();
             o.ui.set_playback_parts(ModelRc::new(VecModel::from(track::parts(&lines, v.playback_duration))));
             update(&o.lines, lines, same);
+            unsure::record(o, &v, same);
             // another record or another search: back to its first match; the same one refreshed keeps the match shown
             let hits: Vec<i32> = v.lines.iter().enumerate().filter(|(_, l)| l.hit).map(|(i, _)| i as i32).collect();
             let new_search = !same || o.ui.get_record_found() != v.found.as_str();

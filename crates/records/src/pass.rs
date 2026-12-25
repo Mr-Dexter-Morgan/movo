@@ -1,6 +1,7 @@
 //! The clean pass: after a recording stops, both streams are recognised again in file mode, the other side split by
 //! voice, and the result written to `record.md`.
 
+use crate::doubts::Doubt;
 use crate::folder::{How, Record, State, write_atomic};
 use crate::markdown::{Line, Who};
 use crate::progress::{Progress, Step};
@@ -72,7 +73,7 @@ const ECHO_SHARE: f64 = 0.6;
 
 /// Lines of both streams by start time. `s` None: the other side is one «Вони».
 pub fn lines(me: &[f32], them: &[f32], r: &dyn Recognize, s: Option<&dyn Speakers>) -> Result<Vec<Line>, String> {
-    lines_told(me, them, r, s, true, engine::vad::speech_runs, &|_, _| {})
+    lines_told(me, them, r, s, true, engine::vad::speech_runs, &|_, _| {}).map(|t| t.0)
 }
 
 #[cfg(test)]
@@ -83,10 +84,10 @@ pub(crate) fn lines_by(
     s: Option<&dyn Speakers>,
     runs: fn(&[f32]) -> Vec<(usize, usize)>,
 ) -> Result<Vec<Line>, String> {
-    lines_told(me, them, r, s, true, runs, &|_, _| {})
+    lines_told(me, them, r, s, true, runs, &|_, _| {}).map(|t| t.0)
 }
 
-/// As `lines`, telling `tell` how far each step is: recognition by the seconds of audio recognised. `drop_echo`: see
+/// As `lines` with the words the model was not sure of (`Recognize::words` tells that), telling `tell` how far each step is: recognition by the seconds of audio recognised. `drop_echo`: see
 /// `PassOptions`.
 fn lines_told(
     me: &[f32],
@@ -96,7 +97,7 @@ fn lines_told(
     drop_echo: bool,
     runs: fn(&[f32]) -> Vec<(usize, usize)>,
     tell: &(dyn Fn(Step, f64) + Sync),
-) -> Result<Vec<Line>, String> {
+) -> Result<(Vec<Line>, Vec<Doubt>), String> {
     const MAX_PIECE_S: f32 = 20.0; // tinyasr's file mode loses words past this
     if let Some(most) = r.long() {
         return lines_of_words(me, them, r, s, drop_echo, runs, most, tell);
@@ -171,7 +172,7 @@ fn lines_told(
     }
     out.extend(theirs.into_iter().map(|(a, b, who, text)| Line { start: a as f64 / 16000.0, end: Some(b as f64 / 16000.0), who, text }));
     out.sort_by(|x, y| x.start.total_cmp(&y.start));
-    Ok(out)
+    Ok((out, vec![]))
 }
 
 /// The other side's turns by voice, in order, voices numbered as they come; one voice is «Вони».
@@ -206,7 +207,7 @@ fn lines_of_words(
     runs: fn(&[f32]) -> Vec<(usize, usize)>,
     most: f32,
     tell: &(dyn Fn(Step, f64) + Sync),
-) -> Result<Vec<Line>, String> {
+) -> Result<(Vec<Line>, Vec<Doubt>), String> {
     let unit = |(a, b, who): (usize, usize, Who)| Unit { start: a as f64 / 16000.0, end: b as f64 / 16000.0, who };
     let turns = s.map(|s| voices(s, them, tell)).transpose()?;
     tell(Step::Them, 0.0);
@@ -222,12 +223,14 @@ fn lines_of_words(
     };
     let said = whole::stream(them, &speech, r, most, &|d, of| tell(Step::Them, d as f64 / of as f64));
     let texts = whole::told(&theirs, &said);
+    let they_said = said;
     let mut out = whole::lines(theirs, texts, r);
 
     tell(Step::Me, 0.0);
     let speech = runs(me);
     let mine: Vec<Unit> = speech.iter().map(|&(a, b)| unit((a, b, Who::Me))).collect();
     let said = whole::stream(me, &speech, r, most, &|d, of| tell(Step::Me, d as f64 / of as f64));
+    let doubts = crate::doubts::find(&said, &they_said);
     let (mine, texts) = if drop_echo {
         whole::without_echo(&mine, &said, &out, ECHO_SHARE)
     } else {
@@ -236,7 +239,7 @@ fn lines_of_words(
     };
     out.extend(whole::lines(mine, texts, r));
     out.sort_by(|x, y| x.start.total_cmp(&y.start));
-    Ok(out)
+    Ok((out, doubts))
 }
 
 /// Lower-case words, letters only; apostrophes inside words dropped («зв'язку» = «звʼязку»).
@@ -342,7 +345,7 @@ fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &Pa
             p.set(step, done);
         }
     };
-    let mut lines = lines_told(&me, &them, &halt, if o.speakers { s } else { None }, o.drop_echo, engine::vad::speech_runs, &tell)?;
+    let (mut lines, doubts) = lines_told(&me, &them, &halt, if o.speakers { s } else { None }, o.drop_echo, engine::vad::speech_runs, &tell)?;
     if o.speakers && s.is_some() && rec.meta.file.is_some() {
         // an imported file has no «Я» and no «Вони»: one voice in it is a speaker like any other
         for l in &mut lines {
@@ -372,8 +375,9 @@ fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &Pa
     // the same text leaves nothing to choose
     let waits = rec.meta.again && crate::view::text(rec).1 != crate::view::parse_markdown(&markdown).1;
     if waits {
-        crate::compare::keep(rec, &crate::compare::New { markdown, meta: pass.clone() })?;
+        crate::compare::keep(rec, &crate::compare::New { markdown, meta: pass.clone(), doubts })?;
     } else {
+        crate::doubts::replace(rec, &lines, doubts)?;
         write_atomic(&rec.dir.join("record.md"), markdown.as_bytes())?;
         crate::compare::drop_new(rec)?;
     }
@@ -544,7 +548,7 @@ mod tests {
     fn echo_is_kept_when_dropping_it_is_off() {
         let them = audio(30.0, &[(10.0, 12.0, 10)]);
         let me = audio(30.0, &[(10.05, 12.0, 11)]);
-        let lines = |drop_echo| who(&lines_told(&me, &them, &Fake, None, drop_echo, nonzero, &|_, _| {}).unwrap());
+        let lines = |drop_echo| who(&lines_told(&me, &them, &Fake, None, drop_echo, nonzero, &|_, _| {}).unwrap().0);
         assert_eq!(lines(true), vec![Who::Them]);
         assert_eq!(lines(false), vec![Who::Them, Who::Me]);
     }

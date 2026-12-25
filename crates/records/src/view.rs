@@ -27,6 +27,12 @@ fn seconds(clock: &str) -> Option<f64> {
 
 /// Title and lines of a `record.md`.
 pub fn parse_markdown(s: &str) -> (String, Vec<Line>) {
+    let (title, lines) = placed(s);
+    (title, lines.into_iter().map(|l| l.0).collect())
+}
+
+/// As `parse_markdown`, each line with the place in `s` its text begins at.
+pub(crate) fn placed(s: &str) -> (String, Vec<(Line, usize)>) {
     let mut title = String::new();
     let mut out = vec![];
     let mut timing: Option<(f64, f64)> = None;
@@ -48,7 +54,8 @@ pub fn parse_markdown(s: &str) -> (String, Vec<Line>) {
         {
             let (start, end) = previous.filter(|(precise, _)| precise.floor() == start)
                 .map_or((start, None), |(a, b)| (a, Some(b)));
-            out.push(Line { start, end, who: who_of(name), text: text.to_string() });
+            // `text` is a part of `s`
+            out.push((Line { start, end, who: who_of(name), text: text.to_string() }, text.as_ptr() as usize - s.as_ptr() as usize));
         }
     }
     (title, out)

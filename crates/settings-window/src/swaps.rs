@@ -29,6 +29,7 @@ pub fn replacements(r: Result<Replacements, String>) {
         let r = r.unwrap_or_default();
         g.set_dictation(r.dictation);
         g.set_records(r.records);
+        g.set_ask(r.ask);
         o.swaps.rows.set_vec(r.list.iter().map(|s| row(s.heard.iter().map(|h| h.as_str().into()).collect(), &s.write, 0)).collect::<Vec<_>>());
         g.set_rows(ModelRc::from(o.swaps.rows.clone()));
         show_try(o);
@@ -43,7 +44,7 @@ fn row(heard: Vec<SharedString>, write: &str, fresh: i32) -> SwapRow {
 fn now(o: &Open) -> Replacements {
     let g = o.ui.global::<crate::Swaps>();
     let list = o.swaps.rows.iter().map(|r| Swap { heard: r.heard.iter().map(Into::into).collect(), write: r.write.trim().into() });
-    Replacements { dictation: g.get_dictation(), records: g.get_records(), list: list.filter(|s| !s.heard.is_empty() || !s.write.is_empty()).collect() }
+    Replacements { dictation: g.get_dictation(), records: g.get_records(), ask: g.get_ask(), list: list.filter(|s| !s.heard.is_empty() || !s.write.is_empty()).collect() }
 }
 
 fn keep(o: &Open) {
@@ -105,6 +106,15 @@ fn always(rows: &VecModel<SwapRow>, heard: &str, write: &str) {
         0
     });
     hear(rows, at, heard);
+}
+
+/// Each of `heard` is written as `write` from now on, in the user's list; nothing while the list cannot be read.
+pub(crate) fn remember(o: &Open, heard: &[&str], write: &str) {
+    if heard.is_empty() || !o.ui.global::<crate::Swaps>().get_broken().is_empty() {
+        return;
+    }
+    heard.iter().for_each(|h| always(&o.swaps.rows, h, write));
+    keep(o);
 }
 
 pub(crate) fn connect(ui: &SettingsWindow) {

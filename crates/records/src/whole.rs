@@ -13,6 +13,8 @@ pub struct Word {
     /// seconds
     pub at: f64,
     pub text: String,
+    /// how sure the model is of it, 0..=1
+    pub sure: f32,
 }
 
 /// A stretch of a stream one person speaks in, seconds.
@@ -79,8 +81,8 @@ pub(crate) fn stream(x: &[f32], speech: &[(usize, usize)], r: &dyn Recognize, mo
     for (a, b) in pieces(&sound, (f64::from(most_s) * RATE) as usize) {
         let from = a as f64 / RATE;
         match r.words(&sound[a..b]) {
-            Some(w) => out.extend(w.into_iter().map(|w| Word { at: back(from + w.at), text: w.text })),
-            None => out.push(Word { at: back(from), text: tr("[не розпізнано]").to_string() }),
+            Some(w) => out.extend(w.into_iter().map(|w| Word { at: back(from + w.at), ..w })),
+            None => out.push(Word { at: back(from), text: tr("[не розпізнано]").to_string(), sure: 1.0 }),
         }
         tell(b, sound.len());
     }
@@ -180,7 +182,7 @@ mod tests {
             None
         }
         fn words(&self, x: &[f32]) -> Option<Vec<Word>> {
-            Some((0..x.len() / R).map(|i| Word { at: i as f64 + 0.5, text: format!("{:.0}", x[i * R + R / 2] * 1000.0) }).collect())
+            Some((0..x.len() / R).map(|i| Word { at: i as f64 + 0.5, text: format!("{:.0}", x[i * R + R / 2] * 1000.0), sure: 1.0 }).collect())
         }
     }
 
@@ -189,7 +191,7 @@ mod tests {
     }
 
     fn w(at: f64, text: &str) -> Word {
-        Word { at, text: text.into() }
+        Word { at, text: text.into(), sure: 1.0 }
     }
 
     #[test]

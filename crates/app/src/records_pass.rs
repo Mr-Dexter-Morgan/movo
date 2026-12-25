@@ -94,7 +94,7 @@ impl records::Recognize for Transducer {
     fn words(&self, piece: &[f32]) -> Option<Vec<records::Word>> {
         // the model tells a word before it is heard whole (measured on six calls: -0.1 to 1.0 s tried)
         const EARLY_S: f64 = 0.5;
-        Some(self.t.words(piece)?.into_iter().map(|(at, text)| records::Word { at: f64::from(at) + EARLY_S, text }).collect())
+        Some(self.t.words(piece)?.into_iter().map(|w| records::Word { at: f64::from(w.at) + EARLY_S, text: w.text, sure: w.sure }).collect())
     }
 
     fn tidy(&self, line: String) -> String {

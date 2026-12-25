@@ -15,12 +15,14 @@ pub struct Swap {
 pub struct Replacements {
     pub dictation: bool,
     pub records: bool,
+    /// the words of a record Movo is not sure of are asked about
+    pub ask: bool,
     pub list: Vec<Swap>,
 }
 
 impl Default for Replacements {
     fn default() -> Self {
-        Replacements { dictation: true, records: true, list: vec![] }
+        Replacements { dictation: true, records: true, ask: true, list: vec![] }
     }
 }
 

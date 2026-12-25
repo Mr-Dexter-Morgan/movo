@@ -1039,3 +1039,42 @@ msgstr "To add them to the text by its mood, download the model"
 
 msgid "До моделі"
 msgstr "Go to model"
+
+msgid "Писати «{}»"
+msgstr "Write “{}”"
+
+msgid "Прослухати це місце"
+msgstr "Listen to this place"
+
+msgid "Не питати про це"
+msgstr "Don't ask about this"
+
+msgid "Так, виправити"
+msgstr "Yes, correct it"
+
+msgid "Виправити й запам'ятати"
+msgstr "Correct and remember"
+
+msgid "Можливо, це «{}»?"
+msgstr "Is it “{}”?"
+
+msgid "Як правильно?"
+msgstr "What is right?"
+
+msgid "Далі"
+msgstr "Next"
+
+msgid "Переглянути"
+msgstr "Review"
+
+msgid "Movo чув «{}»"
+msgstr "Movo heard “{}”"
+
+msgid "Прослухати"
+msgstr "Listen"
+
+msgid "Повернути «{}»"
+msgstr "Put “{}” back"
+
+msgid "Питати про слова, у яких Movo не впевнений"
+msgstr "Ask about words Movo is not sure of"

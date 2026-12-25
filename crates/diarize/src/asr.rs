@@ -8,6 +8,14 @@ use crate::{load_dlls, path};
 /// The files of a transducer folder, as the catalog names them.
 pub const FILES: [&str; 4] = ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"];
 
+/// A word of a piece: when it begins, seconds from the piece's start, and how sure the model is of it, 0..=1.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Said {
+    pub at: f32,
+    pub text: String,
+    pub sure: f32,
+}
+
 pub struct Transducer {
     r: sherpa_onnx::OfflineRecognizer,
 }
@@ -38,27 +46,32 @@ impl Transducer {
         s.get_result().map(|r| r.text.trim().to_string())
     }
 
-    /// The words of a piece and when each begins, seconds from its start; None when the model gave no result.
-    pub fn words(&self, piece_16k: &[f32]) -> Option<Vec<(f32, String)>> {
+    /// The words of a piece; None when the model gave no result.
+    pub fn words(&self, piece_16k: &[f32]) -> Option<Vec<Said>> {
         let s = self.r.create_stream();
         s.accept_waveform(16000, piece_16k);
         self.r.decode(&s);
         let r = s.get_result()?;
-        Some(join(&r.tokens, &r.timestamps?))
+        Some(join(&r.tokens, &r.timestamps?, &r.ys_log_probs))
     }
 }
 
-/// Tokens as words: one that begins with a space (or its mark) begins a word.
-fn join(tokens: &[String], times: &[f32]) -> Vec<(f32, String)> {
-    let mut out: Vec<(f32, String)> = vec![];
-    for (t, &at) in tokens.iter().zip(times) {
+/// Tokens as words: one that begins with a space (or its mark) begins a word. A word is as sure as its least sure
+/// token with a letter or digit (a doubt about a comma is none about the word); all are sure without `logs`.
+fn join(tokens: &[String], times: &[f32], logs: &[f32]) -> Vec<Said> {
+    let mut out: Vec<Said> = vec![];
+    for (i, (t, &at)) in tokens.iter().zip(times).enumerate() {
         let part = t.trim_matches([' ', '\u{2581}']);
+        let sure = logs.get(i).filter(|_| part.chars().any(char::is_alphanumeric)).map_or(1.0, |p| p.exp().clamp(0.0, 1.0));
         match out.last_mut() {
-            Some(l) if !t.starts_with([' ', '\u{2581}']) => l.1.push_str(part),
-            _ => out.push((at, part.to_string())),
+            Some(l) if !t.starts_with([' ', '\u{2581}']) => {
+                l.text.push_str(part);
+                l.sure = l.sure.min(sure);
+            }
+            _ => out.push(Said { at, text: part.to_string(), sure }),
         }
     }
-    out.retain(|w| !w.1.is_empty());
+    out.retain(|w| !w.text.is_empty());
     out
 }
 
@@ -69,7 +82,11 @@ mod tests {
     #[test]
     fn tokens_make_words() {
         let t = [" При", "віт", ",", "\u{2581}сві", "те", ".", " ", "Так"].map(String::from);
-        let got = join(&t, &[0.1, 0.2, 0.3, 0.8, 0.9, 1.0, 1.5, 1.6]);
-        assert_eq!(got, [(0.1, "Привіт,".into()), (0.8, "світе.".into()), (1.5, "Так".into())]);
+        let times = [0.1, 0.2, 0.3, 0.8, 0.9, 1.0, 1.5, 1.6];
+        let said = |logs: &[f32]| join(&t, &times, logs).into_iter().map(|w| (w.at, w.text, w.sure)).collect::<Vec<_>>();
+        assert_eq!(said(&[]), [(0.1, "Привіт,".into(), 1.0), (0.8, "світе.".into(), 1.0), (1.5, "Так".into(), 1.0)]);
+        let half = 0.5f32.ln();
+        let sure: Vec<f32> = said(&[0.0, half, -9.0, 0.0, 0.0, -9.0, -9.0, 0.0]).into_iter().map(|w| w.2).collect();
+        assert!((sure[0] - 0.5).abs() < 1e-6 && sure[1..] == [1.0, 1.0], "{sure:?}");
     }
 }

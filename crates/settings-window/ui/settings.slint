@@ -6,14 +6,15 @@ import { Btn, SplitBtn, IconBtn, Icons, MenuEntry, Toggle, Choice, Range } from 
 import { Card, Line, TitleEdit, Half, Row } from "parts.slint";
 import { People, PeoplePage, Tag, TagLine, TagMark, DropBtn, CategoryFilter, PeopleFilter, RecordCategories, PersonPicker } from "people.slint";
 import { Agents, AgentRule, AgentRecord, AgentsPage } from "agents.slint";
-import { RecordPlayer, RecordLine, TrackPart, Voices } from "record-player.slint";
+import { RecordPlayer, RecordLine, WordPiece, TrackPart, Voices } from "record-player.slint";
 import { RecordCompare, CompareRow } from "record-compare.slint";
 import { Swaps, SwapRow, SwapsPage, WordSwap } from "swaps.slint";
+import { Unsure, WordQuestion, UnsureStrip, UnsureWord, MarkedText } from "unsure.slint";
 import { RecordSettings } from "record-settings.slint";
 import { Summary, SummaryRow, SummaryChangeRow, SummaryTabs, SummaryPane } from "summary.slint";
 import { SummaryRules } from "summary-rules.slint";
 import { DataFolder, DataFolderRow, DataFolderDialog } from "data-folder.slint";
-export { RecordLine, TrackPart, CompareRow, People, Agents, AgentRule, AgentRecord, Swaps, SwapRow, Summary, SummaryRow, SummaryChangeRow, SummaryRules, DataFolder }
+export { RecordLine, WordPiece, TrackPart, CompareRow, People, Agents, AgentRule, AgentRecord, Swaps, SwapRow, Unsure, WordQuestion, Summary, SummaryRow, SummaryChangeRow, SummaryRules, DataFolder }
 export { WhatsNewWindow, WhatsNewVersion } from "whatsnew.slint";
 
 // a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed, 4 stopped, 5 waiting for its
@@ -219,6 +220,8 @@ component TranscriptLine inherits Rectangle {
     in property <bool> fixing;
     callback fix();
     callback word(string, length, length);
+    // a marked word, by its number in the line
+    callback marked-word(int, length, length);
     background: root.current ? Palette.accent-background.with-alpha(0.24) : root.line.hit ? Palette.accent-background.with-alpha(0.1)
         : root.speaking ? Palette.foreground.with-alpha(0.08) : row-pointer.has-hover ? Palette.foreground.with-alpha(0.05) : transparent;
     animate background { duration: 150ms; }
@@ -301,7 +304,13 @@ component TranscriptLine inherits Rectangle {
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: start;
-            if !root.fixing: Text {
+            if !root.fixing && root.line.words.length > 0: MarkedText {
+                words: root.line.words;
+                clicked(n, x) => {
+                    root.marked-word(n, x, root.absolute-position.y + root.height);
+                }
+            }
+            if !root.fixing && root.line.words.length == 0: Text {
                 text: root.line.text;
                 color: Palette.foreground;
                 wrap: word-wrap;
@@ -1923,6 +1932,15 @@ export component SettingsWindow inherits Window {
                                                             Line { }
                                                         }
                                                     }
+                                                    UnsureStrip {
+                                                        playable: root.playback-visible;
+                                                        playing: root.playback-playing;
+                                                        play(at) => {
+                                                            root.playback-away = false;
+                                                            root.playback-from-line(max(0, at - 1));
+                                                        }
+                                                        pause => { root.playback-toggle(); }
+                                                    }
                                                     text-place := Rectangle {
                                                         vertical-stretch: 1;
                                                         // Space after a click on a line. The line itself would be scrolled
@@ -1958,6 +1976,12 @@ export component SettingsWindow inherits Window {
                                                                             root.fixing-word = w;
                                                                             root.drop-at(x, min(y, root.height - 160px));
                                                                             root.open-drop("word");
+                                                                        }
+                                                                    }
+                                                                    marked-word(n, x, y) => {
+                                                                        if Unsure.pick(i, n) {
+                                                                            root.drop-at(x, min(y, root.height - 200px));
+                                                                            root.open-drop("unsure");
                                                                         }
                                                                     }
                                                                     toggle => { root.playback-toggle(); }
@@ -3070,6 +3094,22 @@ export component SettingsWindow inherits Window {
                 root.fixing = -1;
                 root.page = 10;
             }
+            close => { root.drop = ""; }
+        }
+        if root.drop == "unsure": UnsureWord {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            at-x: root.drop-x;
+            at-y: root.drop-y;
+            playable: root.playback-visible;
+            playing: root.playback-playing;
+            play(at) => {
+                root.playback-away = false;
+                root.playback-from-line(max(0, at - 1));
+            }
+            pause => { root.playback-toggle(); }
             close => { root.drop = ""; }
         }
         if root.picking: PersonPicker {

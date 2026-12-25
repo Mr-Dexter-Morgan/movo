@@ -831,3 +831,30 @@ msgstr "After sentences"
 
 msgid "У кінці"
 msgstr "At the end"
+
+msgid "Movo не впевнений, як писати {} слово"
+msgstr "Movo is not sure how to write {} word"
+
+msgid "Movo не впевнений, як писати {} слова"
+msgstr "Movo is not sure how to write {} words"
+
+msgid "Movo не впевнений, як писати {} слів"
+msgstr "Movo is not sure how to write {} words"
+
+msgid "{} з {}"
+msgstr "{} of {}"
+
+msgid "Виправлено на «{}» у цьому записі"
+msgstr "Corrected to “{}” in this recording"
+
+msgid "Не вдалося виправити запис"
+msgstr "The recording could not be corrected"
+
+msgid "Запис ще обробляється"
+msgstr "The recording is still being processed"
+
+msgid "Спершу виберіть, який текст запису лишити"
+msgstr "First choose which text of the recording to keep"
+
+msgid "Напишіть, як правильно"
+msgstr "Write what is right"

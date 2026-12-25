@@ -24,12 +24,12 @@ fn from_json(text: &str) -> Result<Replacements, String> {
     let list = v.get("list").and_then(serde_json::Value::as_array).ok_or("list")?;
     let strings = |v: &serde_json::Value| v.as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect::<Vec<_>>());
     let list = list.iter().map(|s| Swap { heard: s.get("heard").and_then(strings).unwrap_or_default(), write: s["write"].as_str().unwrap_or_default().into() });
-    Ok(Replacements { dictation: on("dictation"), records: on("records"), list: list.collect() })
+    Ok(Replacements { dictation: on("dictation"), records: on("records"), ask: on("ask"), list: list.collect() })
 }
 
 fn to_json(r: &Replacements) -> String {
     let list: Vec<_> = r.list.iter().map(|s| serde_json::json!({ "heard": s.heard, "write": s.write })).collect();
-    let v = serde_json::json!({ "version": 1, "dictation": r.dictation, "records": r.records, "list": list });
+    let v = serde_json::json!({ "version": 1, "dictation": r.dictation, "records": r.records, "ask": r.ask, "list": list });
     serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"
 }
 
@@ -41,6 +41,12 @@ pub fn save(dir: &Path, r: &Replacements) -> Result<(), String> {
 /// Those for the dictation.
 pub fn dictation(dir: &Path) -> Swaps {
     load(dir).ok().filter(|r| r.dictation).map(|r| Swaps::new(&r.list)).unwrap_or_default()
+}
+
+/// The words the user writes their own way, for the questions about doubtful ones; none: nothing is asked.
+pub fn known(dir: &Path) -> Option<Vec<String>> {
+    let r = load(dir).unwrap_or_default();
+    r.ask.then(|| r.list.into_iter().map(|s| s.write.trim().to_string()).filter(|w| !w.is_empty()).collect())
 }
 
 /// Those for the records.
@@ -58,10 +64,10 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         assert_eq!(load(&dir), Ok(Replacements::default()));
         let odd = r#"м'ята "C:\нова\u0426" «<b class='x'>»"#;
-        let r = Replacements { dictation: false, records: true, list: vec![Swap { heard: vec!["верцель".into(), odd.into()], write: odd.into() }] };
+        let r = Replacements { dictation: false, records: true, ask: false, list: vec![Swap { heard: vec!["верцель".into(), odd.into()], write: odd.into() }] };
         save(&dir, &r).unwrap();
         assert_eq!(load(&dir), Ok(r));
-        assert!(dictation(&dir).is_empty());
+        assert!(dictation(&dir).is_empty() && known(&dir).is_none());
         assert_eq!(records(&dir).apply("Верцель"), odd);
         std::fs::write(dir.join(FILE), "{ зламано").unwrap();
         assert!(load(&dir).is_err() && save(&dir, &Replacements::default()).is_err());

@@ -1,0 +1,395 @@
+// Words of a record Movo is not sure of: the question above the text and the one a click on such a word opens. The values
+// and the answers go through the global `Unsure`, filled by crates/settings-window/src/unsure.rs.
+
+import { Palette, LineEdit } from "std-widgets.slint";
+import { Btn, IconBtn, Icons } from "controls.slint";
+import { Line } from "parts.slint";
+import { Popover } from "people.slint";
+import { WordPiece } from "record-player.slint";
+
+export struct WordQuestion {
+    // the ways it was heard
+    heard: [string],
+    // seconds of the first place
+    at: float,
+    // the user's word it sounds like
+    known: string,
+    // the answer is kept in «Заміни»
+    kept: bool,
+    // a word corrected already
+    fixed: bool,
+}
+
+export global Unsure {
+    // above the text: how many words are left ("" none), which question of how many, the answer just done
+    in property <string> left;
+    in property <string> number;
+    in-out property <string> note;
+    in-out property <bool> open;
+    in property <WordQuestion> top;
+    in-out property <string> top-write;
+    // the word clicked
+    in property <WordQuestion> word;
+    in-out property <string> word-write;
+    // `top`: the question above the text, else the word's
+    callback cut(bool, int);
+    callback keep(bool);
+    callback leave(bool);
+    callback back();
+    // a marked word of a line, by its number there; true: there is something to ask or say
+    callback pick(int, int) -> bool;
+}
+
+component MarkedWord inherits Rectangle {
+    in property <string> text;
+    in property <bool> fixed;
+    callback clicked();
+    property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    property <color> line: root.fixed ? (root.dark ? #8fd6a0 : #1d7a3a) : (root.dark ? #e8c06a : #8a5a00);
+    width: name.preferred-width;
+    height: name.preferred-height;
+    border-radius: 2px;
+    background: Palette.foreground.with-alpha(ta.has-hover || fs.has-focus ? 0.12 : 0);
+    animate background { duration: 120ms; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    name := Text {
+        text: root.text;
+        color: Palette.foreground;
+    }
+    if root.fixed: Rectangle {
+        y: parent.height - 2px;
+        height: 1px;
+        background: root.line;
+    }
+    if !root.fixed: Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        for i in max(1, floor((root.width + 2px) / 4px)): Rectangle {
+            x: i * 4px;
+            width: 2px;
+            height: 2px;
+            border-radius: 1px;
+            background: root.line;
+        }
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// a line's text with its marked words; a click on the rest goes to what is under it
+export component MarkedText inherits FlexboxLayout {
+    in property <[WordPiece]> words;
+    callback clicked(int, length);
+    spacing-horizontal: 4px;
+    spacing-vertical: 0px;
+    alignment: start;
+    for w in root.words: HorizontalLayout {
+        if w.before != "": Text {
+            text: w.before;
+            color: Palette.foreground;
+        }
+        if w.mark > 0: MarkedWord {
+            text: w.word;
+            fixed: w.mark == 2;
+            clicked => { root.clicked(w.n, self.absolute-position.x); }
+        }
+        if w.after != "": Text {
+            text: w.after;
+            color: Palette.foreground;
+        }
+    }
+}
+
+component HeardChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> removable;
+    callback taken();
+    callback cut();
+    width: min(260px, name.preferred-width) + (root.removable ? 34px : 20px);
+    height: 26px;
+    border-radius: 13px;
+    background: Palette.foreground.with-alpha(ta.has-hover || fs.has-focus ? 0.16 : 0.09);
+    animate background { duration: 120ms; }
+    accessible-role: button;
+    accessible-label: @tr("Писати «{}»", root.text);
+    accessible-action-default => { root.taken(); }
+    name := Text {
+        x: 10px;
+        width: min(260px, self.preferred-width);
+        height: parent.height;
+        text: root.text;
+        font-size: 13px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" {
+                root.taken();
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.taken(); }
+    }
+    if root.removable: Rectangle {
+        x: parent.width - 24px;
+        y: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: x-ta.has-hover || x-fs.has-focus ? Palette.foreground.with-alpha(0.16) : transparent;
+        animate background { duration: 120ms; }
+        accessible-role: button;
+        accessible-label: @tr("Прибрати «{}»", root.text);
+        accessible-action-default => { root.cut(); }
+        Path {
+            width: 10px;
+            height: 10px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: Icons.close;
+            stroke: Palette.foreground.with-alpha(0.75);
+            stroke-width: 1.4px;
+            fill: transparent;
+        }
+        x-fs := FocusScope {
+            key-pressed(e) => {
+                if e.text == " " || e.text == "\n" {
+                    root.cut();
+                    return accept;
+                }
+                reject
+            }
+        }
+        x-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.cut(); }
+        }
+    }
+}
+
+// what was heard, how to write it and the answers
+component Ask inherits VerticalLayout {
+    in property <bool> top;
+    in property <WordQuestion> q;
+    in-out property <string> write;
+    in property <bool> playable;
+    in property <bool> playing;
+    callback play();
+    callback done();
+    spacing: 10px;
+    HorizontalLayout {
+        spacing: 8px;
+        if root.playable: VerticalLayout {
+            alignment: start;
+            padding-top: 3px;
+            IconBtn {
+                icon: root.playing ? Icons.pause : Icons.play;
+                tip: root.playing ? @tr("Пауза") : @tr("Прослухати це місце");
+                clicked => { root.play(); }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            padding-top: 3px;
+            FlexboxLayout {
+                spacing: 6px;
+                alignment: start;
+                for h[i] in root.q.heard: HeardChip {
+                    text: h;
+                    removable: root.q.heard.length > 1;
+                    taken => {
+                        root.write = h;
+                    }
+                    cut => { Unsure.cut(root.top, i); }
+                }
+            }
+        }
+        if root.q.known == "": Text {
+            height: 32px;
+            text: "→";
+            vertical-alignment: center;
+            color: Palette.foreground.with-alpha(0.6);
+        }
+        if root.q.known == "": VerticalLayout {
+            alignment: start;
+            field := LineEdit {
+                width: root.top ? 200px : 150px;
+                placeholder-text: @tr("Писати так");
+                text <=> root.write;
+                init => { self.focus(); }
+                accepted => { root.give(); }
+            }
+        }
+    }
+    function give() {
+        if root.write != "" || root.q.known != "" {
+            Unsure.keep(root.top);
+            root.done();
+        }
+    }
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: end;
+        Btn {
+            small: true;
+            text: root.q.known != "" ? @tr("Ні") : @tr("Не питати про це");
+            clicked => {
+                Unsure.leave(root.top);
+                root.done();
+            }
+        }
+        Btn {
+            small: true;
+            primary: true;
+            enabled: root.write != "" || root.q.known != "";
+            text: root.q.known != "" ? @tr("Так, виправити") : root.q.kept ? @tr("Виправити й запам'ятати") : @tr("Виправити");
+            clicked => { root.give(); }
+        }
+    }
+}
+
+export component UnsureStrip inherits Rectangle {
+    in property <bool> playable;
+    in property <bool> playing;
+    callback play(float);
+    callback pause();
+    property <bool> on: Unsure.left != "" || Unsure.note != "";
+    property <bool> asking: Unsure.open && Unsure.note == "" && Unsure.left != "";
+    height: root.on ? inside.preferred-height : 0px;
+    opacity: root.on ? 1 : 0;
+    clip: true;
+    animate height, opacity { duration: 200ms; easing: ease-out; }
+    inside := VerticalLayout {
+        y: 0;
+        height: self.preferred-height;
+        VerticalLayout {
+            padding-left: 14px;
+            padding-right: 8px;
+            padding-top: 6px;
+            padding-bottom: root.asking ? 10px : 6px;
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    min-height: 26px;
+                    text: Unsure.note != "" ? Unsure.note : !root.asking ? Unsure.left : Unsure.top.known != "" ? @tr("Можливо, це «{}»?", Unsure.top.known) : @tr("Як правильно?");
+                    font-weight: 600;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+                if root.asking: Text {
+                    text: Unsure.number;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    color: Palette.foreground.with-alpha(0.7);
+                }
+                if root.asking: VerticalLayout {
+                    alignment: center;
+                    IconBtn {
+                        icon: Icons.close;
+                        tip: @tr("Закрити");
+                        flat: true;
+                        clicked => { Unsure.open = false; }
+                    }
+                }
+                if !root.asking && Unsure.left != "": VerticalLayout {
+                    alignment: center;
+                    Btn {
+                        small: true;
+                        text: Unsure.note != "" ? @tr("Далі") : @tr("Переглянути");
+                        clicked => {
+                            Unsure.note = "";
+                            Unsure.open = true;
+                        }
+                    }
+                }
+            }
+            if root.asking: Ask {
+                top: true;
+                q: Unsure.top;
+                write <=> Unsure.top-write;
+                playable: root.playable;
+                playing: root.playing;
+                play => {
+                    if root.playing {
+                        root.pause();
+                    } else {
+                        root.play(Unsure.top.at);
+                    }
+                }
+            }
+        }
+        Line { }
+    }
+}
+
+// over the window, under the line the word is in
+export component UnsureWord inherits Popover {
+    in property <bool> playable;
+    in property <bool> playing;
+    callback play(float);
+    callback pause();
+    panel-width: 420px;
+    function listen() {
+        if root.playing {
+            root.pause();
+        } else {
+            root.play(Unsure.word.at);
+        }
+    }
+    VerticalLayout {
+        padding: 6px;
+        spacing: 8px;
+        Text {
+            text: Unsure.word.fixed ? @tr("Movo чув «{}»", Unsure.word.heard[0]) : Unsure.word.known != "" ? @tr("Можливо, це «{}»?", Unsure.word.known) : @tr("Як правильно?");
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        if !Unsure.word.fixed: Ask {
+            q: Unsure.word;
+            write <=> Unsure.word-write;
+            playable: root.playable;
+            playing: root.playing;
+            play => { root.listen(); }
+            done => { root.close(); }
+        }
+        if Unsure.word.fixed: HorizontalLayout {
+            spacing: 6px;
+            alignment: end;
+            if root.playable: Btn {
+                small: true;
+                icon: root.playing ? Icons.pause : Icons.play;
+                text: root.playing ? @tr("Пауза") : @tr("Прослухати");
+                clicked => { root.listen(); }
+            }
+            Btn {
+                small: true;
+                text: @tr("Повернути «{}»", Unsure.word.heard[0]);
+                clicked => {
+                    Unsure.back();
+                    root.close();
+                }
+            }
+        }
+    }
+}

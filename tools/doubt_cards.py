@@ -1,6 +1,6 @@
 """Cards of the words Parakeet itself is not sure of: the sentence with gaps, what was heard, words like it from the same talk.
 
-<python with sherpa-onnx + numpy> -X utf8 tools/doubt_cards.py <record name> [...] --model <int8 Parakeet folder> [--sure 0.5] [--threads 4]
+<python with sherpa-onnx + numpy> -X utf8 tools/doubt_cards.py <record name> [...] --model <int8 Parakeet folder> [--sure 0.5] [--near 0.7] [--threads 4]
 
 Certainty of a word is that of its least sure token with a letter or a digit (doubt about a comma is no doubt about the word).
 A gap at the edge of a sentence brings the sentence next to it. Reads the records only; the cards go to
@@ -79,6 +79,7 @@ def main() -> int:
     ap.add_argument("records", nargs="+")
     ap.add_argument("--model", type=Path, required=True)
     ap.add_argument("--sure", type=float, default=0.5)
+    ap.add_argument("--near", type=float, default=0.7, help="a word beside a doubtful one joins its gap when less sure than this")
     ap.add_argument("--threads", type=int, default=4)
     o = ap.parse_args()
     rec = recognizer(o.model, o.threads)
@@ -102,16 +103,28 @@ def main() -> int:
                 gaps = [k for k, w in enumerate(row) if w["sure"] < o.sure]
                 if not gaps:
                     continue
-                card = {"track": track, "at": round(row[0]["at"], 1), "text": " ".join(f"[{gaps.index(k) + 1}]" if k in gaps else w["text"] for k, w in enumerate(row)), "gaps": []}
-                if gaps[0] == 0 and i:
+                spans: list[list[int]] = []
+                for k in sorted({j for k in gaps for j in (k - 1, k, k + 1) if j in gaps or (0 <= j < len(row) and row[j]["sure"] < o.near)}):
+                    if spans and spans[-1][-1] == k - 1 and row[k - 1]["text"][-1].isalnum():
+                        spans[-1].append(k)
+                    else:
+                        spans.append([k])
+                text, last = [], 0
+                for n, span in enumerate(spans, 1):
+                    end = re.search(r"\W*$", row[span[-1]]["text"]).group()
+                    text += [w["text"] for w in row[last:span[0]]] + [f"[{n}]{end}"]
+                    last = span[-1] + 1
+                text += [w["text"] for w in row[last:]]
+                card = {"track": track, "at": round(row[0]["at"], 1), "text": " ".join(text), "gaps": []}
+                if spans[0][0] == 0 and i:
                     card["before"] = " ".join(w["text"] for w in rows[i - 1])
-                if gaps[-1] == len(row) - 1 and i + 1 < len(rows):
+                if spans[-1][-1] == len(row) - 1 and i + 1 < len(rows):
                     card["after"] = " ".join(w["text"] for w in rows[i + 1])
-                for n, k in enumerate(gaps, 1):
-                    heard = row[k]["text"].strip(".,?!…:;\"«»()-")
+                for n, span in enumerate(spans, 1):
+                    heard = " ".join(row[k]["text"] for k in span).strip(".,?!…:;\"«»()-")
                     s = sound(heard)
                     like = sorted(((SequenceMatcher(None, s, sound(c)).ratio(), c) for c in {*known, *own} if len(s) > 3 and len(sound(c)) > 3 and c.lower() != heard.lower()), reverse=True)
-                    card["gaps"].append({"n": n, "heard": heard, "sure": round(row[k]["sure"], 2), "like": [c for r, c in like if r >= LIKE][:4]})
+                    card["gaps"].append({"n": n, "heard": heard, "sure": round(min(row[k]["sure"] for k in span), 2), "like": [c for r, c in like if r >= LIKE][:4]})
                 cards.append(card)
         cards.sort(key=lambda c: c["at"])
         (OUT / f"{name}.json").write_text(json.dumps(cards, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")

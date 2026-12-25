@@ -3,6 +3,16 @@ import { Btn, IconBtn, Icons } from "controls.slint";
 
 // one line of a record's text; `color`: 0 the user, 1.. the speakers, -1 the other side as one voice; `speaker`: the
 // key of its RecordSpeaker
+// what is between two spaces of a line; `mark` 1: `word` is one Movo is not sure of, 2: a corrected one, 0: none is
+// marked and all of it is in `before`; `n`: its number among the marked words of the line
+export struct WordPiece {
+    before: string,
+    word: string,
+    after: string,
+    mark: int,
+    n: int,
+}
+
 export struct RecordLine {
     time: string,
     start: float,
@@ -13,6 +23,8 @@ export struct RecordLine {
     speaker: string,
     // the search finds it
     hit: bool,
+    // in words when Movo is not sure of some of them or has corrected some, else empty
+    words: [WordPiece],
 }
 
 // someone speaking from `start` to `end`, seconds
