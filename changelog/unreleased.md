@@ -10,3 +10,5 @@
 
 ### Fixed
 - An extra icon no longer appears on the taskbar while recording.
+- With the Parakeet UK model, conversations are recognized in long stretches instead of phrase by phrase: fewer torn and made-up words.
+- With «Remove echo from the speakers» off, Movo no longer splits what you said where the other person cut in.

@@ -14,6 +14,7 @@ mod shared;
 mod track;
 mod view;
 mod wav;
+mod whole;
 
 pub use access::{Access, Level};
 pub use compare::{Change, New, Part, Pick, Voices, changes, drop_new, is_waiting, names_in, same_seen, take, take_some, waiting};
@@ -28,3 +29,4 @@ pub use shared::{on_changed, tell_changed};
 pub use track::{Draft, Track};
 pub use view::{MAX_TITLE, delete, delete_all, delete_audio, export, heading, name, parse_draft, parse_markdown, processed_at, rename, rename_by_agent, render, retitle, retitle_by_agent, title_back, speaker_key, speaker_name, summary, text, when};
 pub use wav::{WavWriter, read, repair_header};
+pub use whole::Word;

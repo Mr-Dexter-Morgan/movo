@@ -99,6 +99,7 @@ fn parse(args: &[String], s: &Settings, dir: &Path) -> Result<Args, String> {
             "--seg" => seg = Some(PathBuf::from(val("--seg")?)),
             "--emb" => emb = Some(PathBuf::from(val("--emb")?)),
             "--threshold" => a.paths.threshold = val("--threshold")?.parse().map_err(|e| format!("--threshold: {e}"))?,
+            "--long" => a.paths.long = Some(val("--long")?.parse().map_err(|e| format!("--long: {e}"))?).filter(|s| *s > 0.0),
             "--lang" => {
                 a.s.lang = val("--lang")?;
                 a.s.records_lang = a.s.lang.clone();
@@ -117,7 +118,7 @@ fn parse(args: &[String], s: &Settings, dir: &Path) -> Result<Args, String> {
         || (a.mode == Mode::Feed && (a.me.as_os_str().is_empty() || a.them.as_os_str().is_empty()))
         || (a.mode == Mode::Live && a.seconds <= 0.0);
     if bad {
-        return Err("usage: movo --record <dir> | --record-feed <dir> --me a.wav --them b.wav [--realtime] [--no-pass] | --record-live <dir> --seconds N [--app <exe>] [--no-pass] | --record-import <file> [--into <root>]; options [--voices N] [--speakers on|off] [--drop-echo on|off] [--keep-audio] [--model f.tzf] [--records-model tinyasr|parakeet-uk] [--seg f.onnx] [--emb f.onnx] [--threshold 0.75] [--lang uk] [--beam 4] [--threads 4]".into());
+        return Err("usage: movo --record <dir> | --record-feed <dir> --me a.wav --them b.wav [--realtime] [--no-pass] | --record-live <dir> --seconds N [--app <exe>] [--no-pass] | --record-import <file> [--into <root>]; options [--voices N] [--speakers on|off] [--drop-echo on|off] [--keep-audio] [--model f.tzf] [--records-model tinyasr|parakeet-uk] [--seg f.onnx] [--emb f.onnx] [--threshold 0.75] [--long 60, 0: each line on its own] [--lang uk] [--beam 4] [--threads 4]".into());
     }
     Ok(a)
 }

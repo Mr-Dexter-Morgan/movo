@@ -17,6 +17,8 @@ pub struct Paths {
     pub seg: PathBuf,
     pub emb: PathBuf,
     pub threshold: f32,
+    /// the longest piece, seconds, a model that tells the time of each word is given; None: each line on its own
+    pub long: Option<f32>,
     /// the models the user downloaded (`Settings::models_store`); None: the built-in one only
     pub store: Option<catalog::store::Store>,
     /// where the user's replacements of words are; None: the text stays as heard
@@ -30,6 +32,7 @@ impl Paths {
             seg: model.with_file_name("segmentation.onnx"),
             emb: model.with_file_name("embedding.onnx"),
             threshold: 0.75,
+            long: Some(60.0),
             store: None,
             replacements: None,
         }
@@ -72,12 +75,30 @@ impl records::Recognize for FileMode<'_> {
     }
 }
 
-/// A downloaded transducer (Parakeet) on each piece; a piece of noise only («Mm-hmm», «Okay») gives no text.
-struct Transducer(diarize::asr::Transducer);
+/// A downloaded transducer (Parakeet): the streams in long pieces, or each line on its own (`long` None); a line of
+/// noise only («Mm-hmm», «Okay») gives no text.
+struct Transducer {
+    t: diarize::asr::Transducer,
+    long: Option<f32>,
+}
 
 impl records::Recognize for Transducer {
     fn text(&self, piece: &[f32]) -> Option<String> {
-        self.0.text(piece).map(catalog::fillers::clean)
+        self.t.text(piece).map(catalog::fillers::clean)
+    }
+
+    fn long(&self) -> Option<f32> {
+        self.long
+    }
+
+    fn words(&self, piece: &[f32]) -> Option<Vec<records::Word>> {
+        // the model tells a word before it is heard whole (measured on six calls: -0.1 to 1.0 s tried)
+        const EARLY_S: f64 = 0.5;
+        Some(self.t.words(piece)?.into_iter().map(|(at, text)| records::Word { at: f64::from(at) + EARLY_S, text }).collect())
+    }
+
+    fn tidy(&self, line: String) -> String {
+        catalog::fillers::clean(line)
     }
 }
 
@@ -87,6 +108,18 @@ struct Swapped<'a>(&'a dyn records::Recognize, texts::swap::Swaps);
 impl records::Recognize for Swapped<'_> {
     fn text(&self, piece: &[f32]) -> Option<String> {
         self.0.text(piece).map(|t| self.1.apply(&t))
+    }
+
+    fn long(&self) -> Option<f32> {
+        self.0.long()
+    }
+
+    fn words(&self, piece: &[f32]) -> Option<Vec<records::Word>> {
+        self.0.words(piece)
+    }
+
+    fn tidy(&self, line: String) -> String {
+        self.1.apply(&self.0.tidy(line))
     }
 }
 
@@ -113,7 +146,7 @@ fn speech(s: &Settings, p: &Paths) -> Result<(Speech, Option<String>), String> {
     if let Some((dir, lease)) = ready
         && let Ok(t) = diarize::asr::Transducer::new(&dir, s.cpu_threads())
     {
-        return Ok((Speech::Transducer(Transducer(t), lease), None));
+        return Ok((Speech::Transducer(Transducer { t, long: p.long }, lease), None));
     }
     Ok((builtin()?, Some(id.to_string())))
 }

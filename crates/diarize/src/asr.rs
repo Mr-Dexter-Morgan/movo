@@ -37,4 +37,39 @@ impl Transducer {
         self.r.decode(&s);
         s.get_result().map(|r| r.text.trim().to_string())
     }
+
+    /// The words of a piece and when each begins, seconds from its start; None when the model gave no result.
+    pub fn words(&self, piece_16k: &[f32]) -> Option<Vec<(f32, String)>> {
+        let s = self.r.create_stream();
+        s.accept_waveform(16000, piece_16k);
+        self.r.decode(&s);
+        let r = s.get_result()?;
+        Some(join(&r.tokens, &r.timestamps?))
+    }
+}
+
+/// Tokens as words: one that begins with a space (or its mark) begins a word.
+fn join(tokens: &[String], times: &[f32]) -> Vec<(f32, String)> {
+    let mut out: Vec<(f32, String)> = vec![];
+    for (t, &at) in tokens.iter().zip(times) {
+        let part = t.trim_matches([' ', '\u{2581}']);
+        match out.last_mut() {
+            Some(l) if !t.starts_with([' ', '\u{2581}']) => l.1.push_str(part),
+            _ => out.push((at, part.to_string())),
+        }
+    }
+    out.retain(|w| !w.1.is_empty());
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tokens_make_words() {
+        let t = [" При", "віт", ",", "\u{2581}сві", "те", ".", " ", "Так"].map(String::from);
+        let got = join(&t, &[0.1, 0.2, 0.3, 0.8, 0.9, 1.0, 1.5, 1.6]);
+        assert_eq!(got, [(0.1, "Привіт,".into()), (0.8, "світе.".into()), (1.5, "Так".into())]);
+    }
 }

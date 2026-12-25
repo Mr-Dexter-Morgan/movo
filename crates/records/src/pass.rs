@@ -5,12 +5,27 @@ use crate::folder::{How, Record, State, write_atomic};
 use crate::markdown::{Line, Who};
 use crate::progress::{Progress, Step};
 use crate::wav::{read, repair_header};
+use crate::whole::{self, Unit, Word};
 use std::sync::atomic::{AtomicBool, Ordering};
 use texts::tr;
 
 /// Text of one piece of speech (at most 20 s); None when recognition failed.
 pub trait Recognize {
     fn text(&self, piece: &[f32]) -> Option<String>;
+    /// The longest piece, seconds, the model takes at once telling when each word was said (`words`): the streams are
+    /// then given to it in such pieces and the lines are made of the words. None: it gets every line on its own.
+    fn long(&self) -> Option<f32> {
+        None
+    }
+    /// The words of a long piece, their times from its start.
+    fn words(&self, piece: &[f32]) -> Option<Vec<Word>> {
+        let _ = piece;
+        None
+    }
+    /// What is done with the text of a ready line (`text` does it itself).
+    fn tidy(&self, line: String) -> String {
+        line
+    }
 }
 
 /// Who speaks when in the other side's stream.
@@ -52,6 +67,9 @@ pub enum Ended {
     Stopped,
 }
 
+/// A «Я» part with at least this share of its words said by the other side at that moment is an echo.
+const ECHO_SHARE: f64 = 0.6;
+
 /// Lines of both streams by start time. `s` None: the other side is one «Вони».
 pub fn lines(me: &[f32], them: &[f32], r: &dyn Recognize, s: Option<&dyn Speakers>) -> Result<Vec<Line>, String> {
     lines_told(me, them, r, s, true, engine::vad::speech_runs, &|_, _| {})
@@ -80,7 +98,9 @@ fn lines_told(
     tell: &(dyn Fn(Step, f64) + Sync),
 ) -> Result<Vec<Line>, String> {
     const MAX_PIECE_S: f32 = 20.0; // tinyasr's file mode loses words past this
-    const ECHO_SHARE: f64 = 0.6;
+    if let Some(most) = r.long() {
+        return lines_of_words(me, them, r, s, drop_echo, runs, most, tell);
+    }
     // samples recognised so far of the step's whole
     let heard = std::cell::Cell::new(0usize);
     let text = |x: &[f32], range: (usize, usize), step: Step, whole: usize| -> String {
@@ -99,24 +119,7 @@ fn lines_told(
 
     // the other side: (start, end, who, text)
     let units: Vec<(usize, usize, Who)> = match s {
-        Some(s) => {
-            let turns = s.turns_with(them, &|d| tell(Step::Voices, d))?;
-            let mut order: Vec<u32> = vec![];
-            for t in &turns {
-                if !order.contains(&t.speaker) {
-                    order.push(t.speaker);
-                }
-            }
-            let at = |t: f32| ((t.max(0.0) as f64 * 16000.0).round() as usize).min(them.len());
-            turns
-                .iter()
-                .map(|t| {
-                    let n = order.iter().position(|&v| v == t.speaker).unwrap_or(0) as u32 + 1;
-                    (at(t.start), at(t.end), if order.len() > 1 { Who::Speaker(n) } else { Who::Them })
-                })
-                .filter(|(a, b, _)| a < b)
-                .collect()
-        }
+        Some(s) => voices(s, them, tell)?,
         None => runs(them).into_iter().map(|(a, b)| (a, b, Who::Them)).collect(),
     };
     let whole: usize = units.iter().map(|u| u.1 - u.0).sum();
@@ -127,8 +130,8 @@ fn lines_told(
         .filter(|u| !u.3.is_empty())
         .collect();
 
-    // «Я»: each speech run is split where the other side starts or stops speaking, so an echo of their words that
-    // runs straight into the user's own reply is judged apart from it
+    // «Я»: with `drop_echo` each speech run is split where the other side starts or stops speaking, so an echo of their
+    // words that runs straight into the user's own reply is judged apart from it; without it a phrase stays whole
     const MIN_PART: usize = 16000 * 3 / 10;
     let mut out: Vec<Line> = vec![];
     let mine = runs(me);
@@ -139,7 +142,7 @@ fn lines_told(
         let mut edges: Vec<usize> = theirs
             .iter()
             .flat_map(|u| [u.0, u.1])
-            .filter(|&e| e >= a + MIN_PART && e + MIN_PART <= b)
+            .filter(|&e| drop_echo && e >= a + MIN_PART && e + MIN_PART <= b)
             .collect();
         edges.sort_unstable();
         edges.dedup();
@@ -171,8 +174,73 @@ fn lines_told(
     Ok(out)
 }
 
+/// The other side's turns by voice, in order, voices numbered as they come; one voice is «Вони».
+fn voices(s: &dyn Speakers, them: &[f32], tell: &(dyn Fn(Step, f64) + Sync)) -> Result<Vec<(usize, usize, Who)>, String> {
+    let turns = s.turns_with(them, &|d| tell(Step::Voices, d))?;
+    let mut order: Vec<u32> = vec![];
+    for t in &turns {
+        if !order.contains(&t.speaker) {
+            order.push(t.speaker);
+        }
+    }
+    let at = |t: f32| ((t.max(0.0) as f64 * 16000.0).round() as usize).min(them.len());
+    Ok(turns
+        .iter()
+        .map(|t| {
+            let n = order.iter().position(|&v| v == t.speaker).unwrap_or(0) as u32 + 1;
+            (at(t.start), at(t.end), if order.len() > 1 { Who::Speaker(n) } else { Who::Them })
+        })
+        .filter(|(a, b, _)| a < b)
+        .collect())
+}
+
+/// `lines_told` for a model that takes long pieces (`Recognize::long`): the sound is not cut into lines, the ready
+/// words are.
+#[allow(clippy::too_many_arguments)]
+fn lines_of_words(
+    me: &[f32],
+    them: &[f32],
+    r: &dyn Recognize,
+    s: Option<&dyn Speakers>,
+    drop_echo: bool,
+    runs: fn(&[f32]) -> Vec<(usize, usize)>,
+    most: f32,
+    tell: &(dyn Fn(Step, f64) + Sync),
+) -> Result<Vec<Line>, String> {
+    let unit = |(a, b, who): (usize, usize, Who)| Unit { start: a as f64 / 16000.0, end: b as f64 / 16000.0, who };
+    let turns = s.map(|s| voices(s, them, tell)).transpose()?;
+    tell(Step::Them, 0.0);
+    let mut speech = runs(them);
+    let theirs: Vec<Unit> = match turns {
+        Some(t) => {
+            // what only one of the two hears as speech is recognised too
+            speech.extend(t.iter().map(|&(a, b, _)| (a, b)));
+            speech.sort_unstable();
+            t.into_iter().map(unit).collect()
+        }
+        None => speech.iter().map(|&(a, b)| unit((a, b, Who::Them))).collect(),
+    };
+    let said = whole::stream(them, &speech, r, most, &|d, of| tell(Step::Them, d as f64 / of as f64));
+    let texts = whole::told(&theirs, &said);
+    let mut out = whole::lines(theirs, texts, r);
+
+    tell(Step::Me, 0.0);
+    let speech = runs(me);
+    let mine: Vec<Unit> = speech.iter().map(|&(a, b)| unit((a, b, Who::Me))).collect();
+    let said = whole::stream(me, &speech, r, most, &|d, of| tell(Step::Me, d as f64 / of as f64));
+    let (mine, texts) = if drop_echo {
+        whole::without_echo(&mine, &said, &out, ECHO_SHARE)
+    } else {
+        let texts = whole::told(&mine, &said);
+        (mine, texts)
+    };
+    out.extend(whole::lines(mine, texts, r));
+    out.sort_by(|x, y| x.start.total_cmp(&y.start));
+    Ok(out)
+}
+
 /// Lower-case words, letters only; apostrophes inside words dropped («зв'язку» = «звʼязку»).
-fn words(t: &str) -> Vec<String> {
+pub(crate) fn words(t: &str) -> Vec<String> {
     t.to_lowercase()
         .chars()
         .filter(|c| !matches!(c, '\'' | '\u{2019}' | '\u{02BC}' | '`'))
@@ -213,6 +281,18 @@ struct Halting<'a> {
 impl Recognize for Halting<'_> {
     fn text(&self, piece: &[f32]) -> Option<String> {
         if self.stop.load(Ordering::SeqCst) { Some(String::new()) } else { self.r.text(piece) }
+    }
+
+    fn long(&self) -> Option<f32> {
+        self.r.long()
+    }
+
+    fn words(&self, piece: &[f32]) -> Option<Vec<Word>> {
+        if self.stop.load(Ordering::SeqCst) { Some(vec![]) } else { self.r.words(piece) }
+    }
+
+    fn tidy(&self, line: String) -> String {
+        self.r.tidy(line)
     }
 }
 
@@ -478,6 +558,29 @@ mod tests {
         assert_eq!(who(&l), vec![Who::Them, Who::Me], "{l:?}");
         assert_eq!(l[1].text, "Почнімо");
         assert!((l[1].start - 12.0).abs() < 0.01, "{}", l[1].start);
+    }
+
+    /// How many samples each piece given to it has.
+    struct Lengths(std::cell::RefCell<Vec<usize>>);
+    impl Recognize for Lengths {
+        fn text(&self, piece: &[f32]) -> Option<String> {
+            self.0.borrow_mut().push(piece.len());
+            Some("Почнімо".into())
+        }
+    }
+
+    #[test]
+    fn own_speech_is_cut_at_the_other_sides_edges_only_to_drop_echo() {
+        // the other side says a word in the middle of the user's phrase
+        let them = audio(30.0, &[(12.0, 13.0, 2)]);
+        let me = audio(30.0, &[(10.0, 16.0, 3)]);
+        let pieces = |drop_echo| {
+            let r = Lengths(Default::default());
+            lines_told(&me, &them, &r, None, drop_echo, nonzero, &|_, _| {}).unwrap();
+            r.0.into_inner().split_off(1) // the first one is the other side's word
+        };
+        assert_eq!(pieces(false), [96000]);
+        assert_eq!(pieces(true), [32000, 16000, 48000]);
     }
 
     /// What `lines_told` reported, in order.

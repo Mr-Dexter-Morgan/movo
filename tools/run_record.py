@@ -41,6 +41,7 @@ def main() -> int:
     ap.add_argument("--realtime", action="store_true")
     ap.add_argument("--no-pass", action="store_true")
     ap.add_argument("--records-model", default="", help="tinyasr or parakeet-uk (from models/parakeet-uk of this repository; a peak near 300 MB means it was not found and tinyasr ran)")
+    ap.add_argument("--extra", default="", help="more options for movo --record; the kept record.md goes to a folder named by them")
     ap.add_argument("--out")
     a = ap.parse_args()
     if not a.model:
@@ -65,7 +66,7 @@ def main() -> int:
             cmd = ["pwsh", "-NoProfile", "-File", str(GUARD), "-MemMB", a.mem, "-TimeSec", a.time, "--",
                    str(EXE), *how, "--model", a.model, "--lang", "uk",
                    "--seg", str(MODELS / "segmentation.onnx"), "--emb", str(MODELS / f"{a.emb}.onnx"),
-                   "--threshold", a.threshold, "--threads", a.threads, *(["--records-model", a.records_model] if a.records_model else [])]
+                   "--threshold", a.threshold, "--threads", a.threads, *(["--records-model", a.records_model] if a.records_model else []), *a.extra.split()]
             p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                creationflags=subprocess.BELOW_NORMAL_PRIORITY_CLASS)
             out = p.stdout + p.stderr
@@ -78,7 +79,7 @@ def main() -> int:
             if recorded:
                 print(f"{name}: recorded {recorded.group(1)} s in {recorded.group(2)} s", flush=True)
             mem = re.search(r"mem_peak_mb=(\d+)", out)
-            keep = ROOT / ".superpowers" / "record-runs" / f"{name}.md"
+            keep = ROOT / ".superpowers" / "record-runs" / re.sub(r"\W+", "_", a.extra).strip("_") / f"{name}.md"
             keep.parent.mkdir(parents=True, exist_ok=True)
             if (rec / "record.md").exists():
                 shutil.copy(rec / "record.md", keep)
