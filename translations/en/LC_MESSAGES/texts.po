@@ -858,3 +858,21 @@ msgstr "First choose which text of the recording to keep"
 
 msgid "Напишіть, як правильно"
 msgstr "Write what is right"
+
+msgid "Запам'ятовувати диктовки"
+msgstr "Remember dictations"
+
+msgid "Скопіювати диктовку"
+msgstr "Copy a dictation"
+
+msgid "Не вдалося скопіювати: буфер обміну зайняла інша програма"
+msgstr "Could not copy: another program is using the clipboard"
+
+msgid "Не чіпати"
+msgstr "Leave it"
+
+msgid "Робити тихішою"
+msgstr "Make it quieter"
+
+msgid "Ставити на паузу"
+msgstr "Pause it"

@@ -163,6 +163,9 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         emoji: s.emoji,
         emoji_places: vec![tr("Після речень").into(), tr("У кінці").into()],
         emoji_place: crate::emoji::PLACES.iter().position(|v| *v == s.emoji_place).unwrap_or(0),
+        remember: s.remember_dictations,
+        music_list: vec![tr("Не чіпати").into(), tr("Робити тихішою").into(), tr("Ставити на паузу").into()],
+        music: crate::music::MODES.iter().position(|v| *v == s.music).unwrap_or(0),
         auto_gain: s.auto_gain,
         devices: devs.iter().map(|d| d.clone().unwrap_or_else(default_device)).collect(),
         device,
@@ -229,6 +232,10 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
     s.emoji = f.emoji;
     if let Some(v) = crate::emoji::PLACES.get(f.emoji_place) {
         s.emoji_place = v.to_string();
+    }
+    s.remember_dictations = f.remember;
+    if let Some(v) = crate::music::MODES.get(f.music) {
+        s.music = v.to_string();
     }
     s.auto_gain = f.auto_gain;
     if let Some(d) = lists.devices.get(f.device) {

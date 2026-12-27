@@ -1193,6 +1193,9 @@ export component SettingsWindow inherits Window {
     in-out property <bool> emoji;
     in property <[string]> emoji-places;
     in-out property <int> emoji-place;
+    in-out property <bool> remember;
+    in property <[string]> music-list;
+    in-out property <int> music;
     in-out property <bool> auto-gain;
     in property <[string]> devices;
     in-out property <int> device;
@@ -2433,6 +2436,15 @@ export component SettingsWindow inherits Window {
                                                 toggled => { root.edited(); }
                                             }
                                         }
+                                        Line { }
+                                        Row {
+                                            title: @tr("Запам'ятовувати диктовки");
+                                            note: @tr("Останні п'ять можна скопіювати з меню біля годинника, доки Movo не закрито");
+                                            Toggle {
+                                                checked <=> root.remember;
+                                                toggled => { root.edited(); }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -2452,6 +2464,17 @@ export component SettingsWindow inherits Window {
                                                 width: 230px;
                                                 model: root.devices;
                                                 current-index <=> root.device;
+                                                selected => { root.edited(); }
+                                            }
+                                        }
+                                        Line { }
+                                        Row {
+                                            title: @tr("Музика під час диктування");
+                                            note: @tr("Також відео й інші програми, але не дзвінки. Потім усе повертається");
+                                            Choice {
+                                                width: 230px;
+                                                model: root.music-list;
+                                                current-index <=> root.music;
                                                 selected => { root.edited(); }
                                             }
                                         }

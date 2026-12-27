@@ -62,6 +62,11 @@ pub struct Form {
     pub emoji: bool,
     pub emoji_places: Vec<String>,
     pub emoji_place: usize,
+    /// the last dictations can be copied from the tray menu
+    pub remember: bool,
+    /// what other programs play during a dictation
+    pub music_list: Vec<String>,
+    pub music: usize,
     pub auto_gain: bool,
     pub devices: Vec<String>,
     pub device: usize,
@@ -861,6 +866,7 @@ pub fn language_changed(f: Form) {
         o.ui.set_text_starts(strings(&f.text_starts));
         o.ui.set_text_ends(strings(&f.text_ends));
         o.ui.set_emoji_places(strings(&f.emoji_places));
+        o.ui.set_music_list(strings(&f.music_list));
         o.ui.set_shortest_list(strings(&f.shortest_list));
         people::language_changed(o);
         o.form.langs = f.langs;
@@ -871,6 +877,7 @@ pub fn language_changed(f: Form) {
         o.form.text_starts = f.text_starts;
         o.form.text_ends = f.text_ends;
         o.form.emoji_places = f.emoji_places;
+        o.form.music_list = f.music_list;
         o.form.shortest_list = f.shortest_list;
     });
 }
@@ -900,6 +907,14 @@ pub fn emoji(on: bool) {
     with(|o| {
         o.ui.set_emoji(on);
         o.form.emoji = on;
+    });
+}
+
+/// Remembering dictations switched on or off from the menu or the pill.
+pub fn remember(on: bool) {
+    with(|o| {
+        o.ui.set_remember(on);
+        o.form.remember = on;
     });
 }
 
@@ -1468,6 +1483,9 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_emoji(f.emoji);
     ui.set_emoji_places(strings(&f.emoji_places));
     ui.set_emoji_place(f.emoji_place as i32);
+    ui.set_remember(f.remember);
+    ui.set_music_list(strings(&f.music_list));
+    ui.set_music(f.music as i32);
     ui.set_auto_gain(f.auto_gain);
     ui.set_devices(strings(&f.devices));
     ui.set_device(f.device as i32);
@@ -1527,6 +1545,9 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         emoji: ui.get_emoji(),
         emoji_places: f.emoji_places.clone(),
         emoji_place: ui.get_emoji_place().max(0) as usize,
+        remember: ui.get_remember(),
+        music_list: f.music_list.clone(),
+        music: ui.get_music().max(0) as usize,
         auto_gain: ui.get_auto_gain(),
         devices: f.devices.clone(),
         device: ui.get_device().max(0) as usize,

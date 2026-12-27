@@ -187,11 +187,13 @@ pub struct Look {
     pub conv_at: Option<(f32, f32)>,
     /// the emoji button of the dictation look: on or off; None: no button
     pub emoji: Option<bool>,
+    /// the button that remembers dictations, beside it: the same
+    pub remember: Option<bool>,
 }
 
 impl Default for Look {
     fn default() -> Look {
-        Look { position: "bottom-center".into(), theme: "auto".into(), size: 1.0, margin: scene::EDGE_MARGIN, side: scene::SIDE_OFFSET, transparency: 0.5, conv_at: None, emoji: None }
+        Look { position: "bottom-center".into(), theme: "auto".into(), size: 1.0, margin: scene::EDGE_MARGIN, side: scene::SIDE_OFFSET, transparency: 0.5, conv_at: None, emoji: None, remember: None }
     }
 }
 
@@ -503,6 +505,7 @@ impl Pill {
         ui.set_glyph_cross(scene::CROSS.into());
         ui.set_glyph_stop(scene::STOP.into());
         ui.set_glyph_emoji(scene::EMOJI.into());
+        ui.set_glyph_remember(scene::HISTORY.into());
         ui.on_stop_clicked(on_stop);
         ui.on_cancel_clicked(on_cancel);
         ui.window().on_close_requested(|| {
@@ -585,6 +588,15 @@ impl Pill {
         PILL.with(|p| {
             if let Some(p) = p.borrow().as_ref() {
                 p.ui.on_emoji_clicked(f);
+            }
+        });
+    }
+
+    /// The same for the button that remembers dictations.
+    pub fn on_remember(f: impl Fn() + 'static) {
+        PILL.with(|p| {
+            if let Some(p) = p.borrow().as_ref() {
+                p.ui.on_remember_clicked(f);
             }
         });
     }
@@ -762,6 +774,8 @@ impl PillUi {
         ui.set_buttons(f.buttons);
         ui.set_emoji(self.look.emoji.is_some());
         ui.set_emoji_on(self.look.emoji == Some(true));
+        ui.set_remember(self.look.remember.is_some());
+        ui.set_remember_on(self.look.remember == Some(true));
         ui.set_mark_color(rgb(f.mark_rgb));
         match &f.mark {
             Mark::None => ui.set_mark(0),
@@ -831,7 +845,9 @@ impl PillUi {
                 || (f.conversation && on_pill)
                 || (f.buttons && on_pill && {
                     let (lx, ly) = ((c.x - x) as f32 / s, (c.y - y) as f32 / s);
-                    on_buttons(false, lx, ly) || (self.look.emoji.is_some() && on_button_at(self.ui.get_emoji_x(), lx, ly))
+                    on_buttons(false, lx, ly)
+                        || (self.look.emoji.is_some() && on_button_at(self.ui.get_emoji_x(), lx, ly))
+                        || (self.look.remember.is_some() && on_button_at(self.ui.get_remember_x(), lx, ly))
                 }));
         if over != self.hover {
             self.set_click_through(hwnd, !over);

@@ -1078,3 +1078,15 @@ msgstr "Put “{}” back"
 
 msgid "Питати про слова, у яких Movo не впевнений"
 msgstr "Ask about words Movo is not sure of"
+
+msgid "Запам'ятовувати диктовки"
+msgstr "Remember dictations"
+
+msgid "Останні п'ять можна скопіювати з меню біля годинника, доки Movo не закрито"
+msgstr "The last five can be copied from the menu by the clock until Movo closes"
+
+msgid "Музика під час диктування"
+msgstr "Music while dictating"
+
+msgid "Також відео й інші програми, але не дзвінки. Потім усе повертається"
+msgstr "Videos and other programs too, but not calls. Everything comes back afterwards"

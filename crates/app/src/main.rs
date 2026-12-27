@@ -11,6 +11,8 @@ mod control;
 mod data_move;
 mod data_ui;
 mod emoji;
+mod last;
+mod music;
 mod keep;
 mod live;
 mod mic_watch;

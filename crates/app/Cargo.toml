@@ -22,6 +22,8 @@ settings-window = { path = "../settings-window" }
 serde_json = { version = "=1.0.145", features = ["preserve_order"] }
 windows-core = "=0.62.2"
 windows = { version = "=0.62.2", features = [
+    "Foundation_Collections",
+    "Media_Control",
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",

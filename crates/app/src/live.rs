@@ -148,9 +148,19 @@ const OPEN_AGENTS: usize = 11;
 const OPEN_SWAPS: usize = 12;
 /// emoji on or off: a menu line, and the pill's button
 const EMOJI: usize = 13;
+/// remembering the last dictations on or off: a menu line, and the pill's button
+const REMEMBER: usize = 14;
+/// the heading over them: not to be chosen
+const LAST_HEAD: usize = 15;
+/// the first of `last::KEEP` lines, each copies one
+const LAST: usize = 20;
+const LAST_END: usize = LAST + crate::last::KEEP - 1;
 
 /// What the menu shows of the emoji setting.
 static EMOJI_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static REMEMBER_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The dictations the menu showed last: a click copies what was seen, also when a newer one came meanwhile.
+static LAST_SHOWN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// How long a downloaded version waits before it is offered once more.
 const REMIND_AFTER: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
@@ -261,6 +271,9 @@ struct Live {
     paste_log: PathBuf,
     /// runs while the setting is on
     emoji: Option<crate::emoji::Emoji>,
+    music: crate::music::Music,
+    /// a program is in a call, its silent moments included
+    in_call: bool,
     /// where the settings window was closed
     window_place: PathBuf,
 }
@@ -291,6 +304,7 @@ impl Parts for Live {
             beep(START_HZ);
         }
         self.tray.set(Icon::Recording, tr("Диктування: запис"));
+        self.music.begin(if self.in_call { crate::music::MODES[0] } else { &self.s.music });
         Ok(())
     }
 
@@ -300,6 +314,7 @@ impl Parts for Live {
         }
         self.feed.end();
         self.recording = false;
+        self.music.end();
         let _ = self.mic.sync(false);
         if let Some(l) = &self.listener {
             l.set_recording(false);
@@ -322,6 +337,9 @@ impl Parts for Live {
     }
 
     fn paste(&mut self, text: &str) -> Result<input::paste::Pasted, String> {
+        if self.s.remember_dictations {
+            crate::last::add(text);
+        }
         let r = input::paste::paste(text);
         if r != Ok(input::paste::Pasted::Done) {
             crate::paste_log::add(&self.paste_log, &crate::paste_log::now(), &input::paste::last_trace());
@@ -443,6 +461,10 @@ pub fn run(exe: &Path, settings_path: &Path, updated: bool, moved: bool) -> Resu
     Pill::on_emoji(move || {
         let _ = emoji.send(Event::Menu(EMOJI));
     });
+    let remember = tx.clone();
+    Pill::on_remember(move || {
+        let _ = remember.send(Event::Menu(REMEMBER));
+    });
     let dropped = tx.clone();
     Pill::on_conversation_moved(move |x, y| {
         let _ = dropped.send(Event::PillMoved(x, y));
@@ -478,6 +500,24 @@ pub fn run(exe: &Path, settings_path: &Path, updated: bool, moved: bool) -> Resu
         Some(e) => Err(e),
         None => Ok(()),
     }
+}
+
+fn line(id: usize, label: &str) -> Item {
+    Item { id, label: label.into(), ..Default::default() }
+}
+
+/// The menu's lines about dictation. `emoji`: on or off, None without their model; `last`: labels and texts, newest first.
+fn dictation_lines(emoji: Option<bool>, remember: bool, last: &[(String, String)]) -> Vec<Item> {
+    let mut lines = vec![];
+    if let Some(on) = emoji {
+        lines.push(Item { gap: true, checked: on, ..line(EMOJI, tr("Емодзі в диктуванні")) });
+    }
+    lines.push(Item { gap: emoji.is_none(), checked: remember, ..line(REMEMBER, tr("Запам'ятовувати диктовки")) });
+    if remember && !last.is_empty() {
+        lines.push(Item { gap: true, disabled: true, ..line(LAST_HEAD, tr("Скопіювати диктовку")) });
+        lines.extend(last.iter().enumerate().map(|(i, (label, _))| line(LAST + i, label)));
+    }
+    lines
 }
 
 /// Everything but the pill, on its own thread; returns when the user chooses Вийти.
@@ -584,13 +624,15 @@ fn control(
             Phase::Recording => (tr("Зупинити запис"), false),
             Phase::Processing => (tr("Обробляється запис…"), true),
         };
-        let line = |id, label: &str| Item { id, label: label.into(), ..Default::default() };
         let mut lines = vec![
             Item { main: true, ..line(OPEN, tr("Відкрити Movo")) },
             Item { disabled: busy, ..line(RECORD, record) },
         ];
-        if models_ui::emoji_ready() {
-            lines.push(Item { gap: true, checked: EMOJI_ON.load(std::sync::atomic::Ordering::Relaxed), ..line(EMOJI, tr("Емодзі в диктуванні")) });
+        let emoji = models_ui::emoji_ready().then(|| EMOJI_ON.load(Ordering::Relaxed));
+        let last = crate::last::list();
+        lines.extend(dictation_lines(emoji, REMEMBER_ON.load(Ordering::Relaxed), &last));
+        if let Ok(mut g) = LAST_SHOWN.lock() {
+            *g = last.into_iter().map(|(_, text)| text).collect();
         }
         lines.push(Item { gap: true, ..line(SETTINGS, tr("Налаштування…")) });
         lines.push(line(NEW_BUTTON, tr("Змінити кнопку…")));
@@ -617,8 +659,9 @@ fn control(
     let listener = if s.trigger.is_empty() { None } else { Some(listen(&s, &tx)?) };
     let rules = Rules::of(&s);
     let first = s.trigger.is_empty();
+    REMEMBER_ON.store(s.remember_dictations, Ordering::Relaxed);
     let mut c = Controller::new(
-        Live { emoji: emoji_helper(&s), s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, summaries, player: Player::default(), heard: Default::default(), search, shown: None, query: String::new(), paste_log: dir.join(crate::paste_log::FILE), window_place: dir.join(WINDOW_PLACE) },
+        Live { emoji: emoji_helper(&s), music: crate::music::Music::start(&dir), in_call: false, s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, summaries, player: Player::default(), heard: Default::default(), search, shown: None, query: String::new(), paste_log: dir.join(crate::paste_log::FILE), window_place: dir.join(WINDOW_PLACE) },
         rules,
     );
     c.swaps = replacements::dictation(dir_of(&c.parts.window_place));
@@ -1189,6 +1232,7 @@ fn apply_live(c: &mut Controller<Live>, new: Settings, learning: bool, tx: &Send
     let s = c.parts.s.clone();
     texts::set(texts::from_setting(&s.ui_language));
     c.rules = Rules::of(&s);
+    REMEMBER_ON.store(s.remember_dictations, Ordering::Relaxed);
     if s.emoji != old.emoji {
         c.parts.emoji = emoji_helper(&s);
     }
@@ -1366,6 +1410,21 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 apply_live(c, new, learning.is_some(), &tx);
                 pill::on_ui(move || settings_window::emoji(on));
             }
+            Event::Menu(REMEMBER) => {
+                let on = !c.parts.s.remember_dictations;
+                save_one(path, |s| s.remember_dictations = on);
+                let mut new = c.parts.s.clone();
+                new.remember_dictations = on;
+                apply_live(c, new, learning.is_some(), &tx);
+                pill::on_ui(move || settings_window::remember(on));
+            }
+            Event::Menu(i @ LAST..=LAST_END) => {
+                let text = LAST_SHOWN.lock().ok().and_then(|g| g.get(i - LAST).cloned());
+                if let Some(Err(e)) = text.map(|t| crate::last::copy(&t)) {
+                    eprintln!("copy: {e}");
+                    c.parts.tray.notice(tr("Скопіювати диктовку"), tr("Не вдалося скопіювати: буфер обміну зайняла інша програма"), None);
+                }
+            }
             Event::PillMoved(x, y) => {
                 c.parts.s.records_pill_at = Some((x, y));
                 save_one(path, |s| s.records_pill_at = Some((x, y)));
@@ -1440,6 +1499,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
             Event::Call(ch) => {
                 let may = may_offer(c);
                 show_offers(c, offers.change(ch, may));
+                c.parts.in_call = offers.in_call();
             }
             Event::Offer(_) if crate::data_ui::copying() => {}
             Event::Data(a) => {
@@ -1887,9 +1947,31 @@ fn pill_look(s: &Settings) -> pill::Look {
         transparency: s.overlay_transparency as f32 / 100.0,
         conv_at: s.records_pill_at,
         emoji: models_ui::emoji_ready().then_some(s.emoji),
+        remember: Some(s.remember_dictations),
     }
 }
 
 pub fn settings_path(exe: &Path) -> PathBuf {
     crate::settings::dir_for(exe.parent().unwrap_or(Path::new("."))).join(crate::settings::FILE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_menu_offers_the_last_dictations_only_while_they_are_remembered() {
+        let last: Vec<(String, String)> = (0..crate::last::KEEP).map(|i| (format!("«{i}» && \\"), format!("текст {i}"))).collect();
+        let ids = |emoji, remember, last: &[(String, String)]| dictation_lines(emoji, remember, last).iter().map(|l| l.id).collect::<Vec<_>>();
+        assert_eq!(ids(None, false, &last), [REMEMBER]);
+        assert_eq!(ids(Some(true), true, &[]), [EMOJI, REMEMBER]);
+        assert_eq!(ids(None, true, &last), [REMEMBER, LAST_HEAD, 20, 21, 22, 23, LAST_END]);
+        for (emoji, remember) in [(None, false), (None, true), (Some(false), true), (Some(true), false)] {
+            let lines = dictation_lines(emoji, remember, &last);
+            assert!(lines[0].gap && lines.iter().filter(|l| l.gap).count() == 1 + usize::from(remember));
+            assert!(lines.iter().all(|l| l.disabled == (l.id == LAST_HEAD)));
+            assert_eq!(lines.iter().find(|l| l.id == REMEMBER).map(|l| l.checked), Some(remember));
+        }
+        assert_eq!(dictation_lines(None, true, &last)[2].label, last[0].0);
+    }
 }

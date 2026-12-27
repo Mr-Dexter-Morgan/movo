@@ -11,6 +11,44 @@ export struct WordItem {
     color: color,
 }
 
+// a small on / off button with a glyph; crossed out when off
+component Switch inherits Rectangle {
+    in property <string> glyph;
+    in property <string> icon-font;
+    in property <bool> on;
+    in property <color> paint;
+    in property <color> sign;
+    callback clicked();
+    border-radius: 4px;
+    background: paint.with-alpha(ta.pressed ? 0.3 : ta.has-hover ? 0.45 : on ? 0.22 : 0);
+    animate background { duration: 120ms; }
+    Text {
+        width: root.width;
+        height: root.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        font-family: root.icon-font;
+        font-size: 14px;
+        text: root.glyph;
+        color: root.on ? root.sign : root.paint;
+        animate color { duration: 120ms; }
+    }
+    Path {
+        x: 4px; y: 4px;
+        width: root.width - 8px; height: root.height - 8px;
+        viewbox-width: 16; viewbox-height: 16;
+        commands: "M 1 15 L 15 1";
+        stroke: root.paint;
+        stroke-width: 1.5px;
+        opacity: root.on ? 0 : 1;
+        animate opacity { duration: 120ms; }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component PillWindow inherits Window {
     title: "tinyasr-pill";
     no-frame: true;
@@ -63,6 +101,12 @@ export component PillWindow inherits Window {
     in property <bool> emoji-on;
     out property <length> emoji-x: emoji-button.x;
     callback emoji-clicked();
+    // the button that remembers dictations, beside it
+    in property <string> glyph-remember;
+    in property <bool> remember;
+    in property <bool> remember-on;
+    out property <length> remember-x: remember-button.x;
+    callback remember-clicked();
     in property <color> mark-color;
 
     in property <[WordItem]> words: [];
@@ -175,41 +219,32 @@ export component PillWindow inherits Window {
         background: root.bar-color;
     }
 
-    emoji-button := Rectangle {
+    emoji-button := Switch {
         // its place holds while the seconds change
         x: snap(timer-text.x + max(timer-text.preferred-width, 32px) + 10px);
         y: btn-y;
         width: btn;
         height: btn;
-        border-radius: 4px;
         visible: root.buttons && root.emoji && !root.conv;
-        background: root.cancel-color.with-alpha(emoji-ta.pressed ? 0.3 : emoji-ta.has-hover ? 0.45 : root.emoji-on ? 0.22 : 0);
-        animate background { duration: 120ms; }
-        Text {
-            width: btn;
-            height: btn;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            font-family: root.icon-font;
-            font-size: 14px;
-            text: root.glyph-emoji;
-            color: root.emoji-on ? root.cancel-sign : root.cancel-color;
-            animate color { duration: 120ms; }
-        }
-        Path {
-            x: 4px; y: 4px;
-            width: btn - 8px; height: btn - 8px;
-            viewbox-width: 16; viewbox-height: 16;
-            commands: "M 1 15 L 15 1";
-            stroke: root.cancel-color;
-            stroke-width: 1.5px;
-            opacity: root.emoji-on ? 0 : 1;
-            animate opacity { duration: 120ms; }
-        }
-        emoji-ta := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { root.emoji-clicked(); }
-        }
+        glyph: root.glyph-emoji;
+        icon-font: root.icon-font;
+        on: root.emoji-on;
+        paint: root.cancel-color;
+        sign: root.cancel-sign;
+        clicked => { root.emoji-clicked(); }
+    }
+    remember-button := Switch {
+        x: root.emoji ? snap(emoji-button.x + btn + 4px) : emoji-button.x;
+        y: btn-y;
+        width: btn;
+        height: btn;
+        visible: root.buttons && root.remember && !root.conv;
+        glyph: root.glyph-remember;
+        icon-font: root.icon-font;
+        on: root.remember-on;
+        paint: root.cancel-color;
+        sign: root.cancel-sign;
+        clicked => { root.remember-clicked(); }
     }
 
     // stop, then cancel in the corner (where a window's close button is)
