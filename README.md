@@ -61,7 +61,7 @@ Hold a mouse button or a key, speak, release: the text is pasted at the cursor, 
 - AI agents on your PC can find and read the recordings you open to them. Off until you turn it on; what an agent in the cloud reads goes to its server.
 - Summaries of recorded conversations: the main points, decisions, tasks and open questions, when you ask or by themselves for the people and categories you choose. The model (2.6 GB) is downloaded in the settings and runs on your graphics card.
 - Emoji by mood in dictation, after sentences or at the end of the text. Off until you download the model (289 MB) and turn them on.
-- The last five dictations can be copied again from the tray menu. They are never written to disk and are gone when Movo closes. Off until you turn it on.
+- The last dictation can stay on the clipboard for Ctrl+V, in place of what you copied before, and the last five can be copied again from the tray menu. They are never written to disk and are gone when Movo closes. Off until you turn it on.
 - Music and videos can get quieter or pause while you dictate, and come back afterwards. Off until you turn it on; calls are left alone.
 - A more accurate model for Ukrainian conversations, Parakeet UK, can be downloaded in the settings (640 MB). It runs on your PC too.
 - Interface in Ukrainian or English (as Windows, or your choice).

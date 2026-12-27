@@ -340,7 +340,7 @@ impl Parts for Live {
         if self.s.remember_dictations {
             crate::last::add(text);
         }
-        let r = input::paste::paste(text);
+        let r = input::paste::paste(text, self.s.remember_dictations);
         if r != Ok(input::paste::Pasted::Done) {
             crate::paste_log::add(&self.paste_log, &crate::paste_log::now(), &input::paste::last_trace());
         }

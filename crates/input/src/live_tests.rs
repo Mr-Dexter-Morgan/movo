@@ -255,6 +255,10 @@ fn learn_takes_any_side_button_and_key_combinations() {
     drop(c);
 }
 
+fn paste_with(text: &str, held: &dyn Fn() -> bool, wait: Duration) -> Result<Pasted, String> {
+    paste::paste_by(text, false, held, wait, &paste::send_ctrl_v)
+}
+
 /// Restores the user's clipboard however the check ends.
 struct KeepClipboard(Vec<paste::Saved>);
 
@@ -273,7 +277,7 @@ fn paste_sends_ctrl_v_with_the_text_and_restores_the_clipboard() {
     paste::put(&before, true).unwrap();
     let c = Catcher::start();
     READ_CLIPBOARD_ON_V.store(true, Ordering::SeqCst);
-    let r = paste::paste_with("продиктований текст", &|| false, paste::READ_WAIT);
+    let r = paste_with("продиктований текст", &|| false, paste::READ_WAIT);
     READ_CLIPBOARD_ON_V.store(false, Ordering::SeqCst);
     assert_eq!(r, Ok(Pasted::Done));
     let seen = SEEN.lock().unwrap().clone();
@@ -296,7 +300,7 @@ fn paste_waits_while_a_modifier_is_held() {
     let t0 = Instant::now();
     let held = Arc::new(AtomicBool::new(false));
     let h = held.clone();
-    paste::paste_with(
+    paste_with(
         "x",
         &move || {
             h.store(true, Ordering::SeqCst);
@@ -318,7 +322,7 @@ fn text_nobody_read_stays_on_the_clipboard() {
     let _keep = KeepClipboard(paste::snapshot().unwrap());
     paste::put(&[paste::text_item("до вставки")], true).unwrap();
     let c = Catcher::start();
-    let r = paste::paste_with("продиктований текст", &|| false, Duration::from_millis(300));
+    let r = paste_with("продиктований текст", &|| false, Duration::from_millis(300));
     drop(c);
     assert_eq!(r, Ok(Pasted::OnClipboard));
     assert_eq!(paste::read_text().unwrap().as_deref(), Some("продиктований текст"), "the dictation is not lost");
@@ -333,7 +337,7 @@ fn a_slow_target_gets_the_dictation_not_the_old_clipboard() {
     let c = Catcher::start();
     *LATE.lock().unwrap() = None;
     READ_LATE_MS.store(600, Ordering::SeqCst);
-    let r = paste::paste_with("продиктований текст", &|| false, paste::READ_WAIT);
+    let r = paste_with("продиктований текст", &|| false, paste::READ_WAIT);
     let until = Instant::now() + Duration::from_secs(2);
     while LATE.lock().unwrap().is_none() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(20));
@@ -356,7 +360,7 @@ fn a_read_before_ctrl_v_does_not_hide_the_paste() {
     let early = Arc::new(Mutex::new(None));
     let e = early.clone();
     READ_CLIPBOARD_ON_V.store(true, Ordering::SeqCst);
-    let r = paste::paste_with(
+    let r = paste_with(
         "продиктований текст",
         &move || {
             let mut e = e.lock().unwrap();
@@ -387,7 +391,7 @@ fn another_programs_read_is_not_the_paste() {
     paste::TARGET_PROCESS.store(4, Ordering::SeqCst);
     let c = Catcher::start();
     READ_CLIPBOARD_ON_V.store(true, Ordering::SeqCst);
-    let r = paste::paste_with("продиктований текст", &|| false, Duration::from_millis(300));
+    let r = paste_with("продиктований текст", &|| false, Duration::from_millis(300));
     READ_CLIPBOARD_ON_V.store(false, Ordering::SeqCst);
     let seen = SEEN.lock().unwrap().clone();
     drop(c);

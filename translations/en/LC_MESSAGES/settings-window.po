@@ -1082,8 +1082,8 @@ msgstr "Ask about words Movo is not sure of"
 msgid "Запам'ятовувати диктовки"
 msgstr "Remember dictations"
 
-msgid "Останні п'ять можна скопіювати з меню біля годинника, доки Movo не закрито"
-msgstr "The last five can be copied from the menu by the clock until Movo closes"
+msgid "Остання лишається для Ctrl+V замість скопійованого раніше, п'ять останніх є в меню біля годинника"
+msgstr "The last one stays for Ctrl+V in place of what you copied before; the last five are in the menu by the clock"
 
 msgid "Музика під час диктування"
 msgstr "Music while dictating"

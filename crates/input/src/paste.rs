@@ -1,6 +1,6 @@
 //! Pastes text at the cursor: offers it on the clipboard (kept out of the clipboard history), sends Ctrl+V once the user
 //! has let go of Ctrl / Alt / Shift / Win (a keyboard trigger such as Ctrl+Alt+D ends on D's release; a still-held Alt
-//! would make it Ctrl+Alt+V), and once the target has read it puts back what the clipboard held before, every format
+//! would make it Ctrl+Alt+V), and once the target has read it leaves it there or puts back what the clipboard held before, every format
 //! that is plain memory (text, files, pictures as DIB / PNG, rich text; not GDI handles such as CF_BITMAP, which Windows
 //! rebuilds from DIB).
 //!
@@ -44,7 +44,7 @@ pub static TARGET_PROCESS: AtomicU32 = AtomicU32::new(0);
 /// How a paste ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pasted {
-    /// the target read the text; what the clipboard held before is back
+    /// the target read the text; what the clipboard held before is back, or the text stays there as asked
     Done,
     /// nothing read the text, or the keys could not be sent: it stays on the clipboard
     OnClipboard,
@@ -69,16 +69,18 @@ pub fn modifier_held() -> bool {
     MODIFIERS.iter().any(|&vk| unsafe { GetAsyncKeyState(vk) } as u16 & 0x8000 != 0)
 }
 
-pub fn paste(text: &str) -> Result<Pasted, String> {
-    paste_with(text, &modifier_held, READ_WAIT)
+/// `keep`: the text stays on the clipboard afterwards, else what was there before comes back.
+pub fn paste(text: &str, keep: bool) -> Result<Pasted, String> {
+    paste_by(text, keep, &modifier_held, READ_WAIT, &send_ctrl_v)
 }
 
 /// `held`: whether a modifier is still down; `wait`: how long the target has to read the text (checks pass their own).
 /// An error means the text could not even be put on the clipboard (another program holds it).
-pub fn paste_with(text: &str, held: &dyn Fn() -> bool, wait: Duration) -> Result<Pasted, String> {
+/// `keys`: sends Ctrl+V.
+pub fn paste_by(text: &str, keep: bool, held: &dyn Fn() -> bool, wait: Duration, keys: &dyn Fn() -> Result<(), String>) -> Result<Pasted, String> {
     TRACE.with(|t| t.borrow_mut().clear());
     START.with(|s| s.set(Some(Instant::now())));
-    let r = paste_traced(text, held, wait);
+    let r = paste_traced(text, keep, held, wait, keys);
     note(match &r {
         Ok(Pasted::Done) => "pasted".to_string(),
         Ok(Pasted::OnClipboard) => "left on the clipboard".to_string(),
@@ -90,8 +92,8 @@ pub fn paste_with(text: &str, held: &dyn Fn() -> bool, wait: Duration) -> Result
     r
 }
 
-fn paste_traced(text: &str, held: &dyn Fn() -> bool, wait: Duration) -> Result<Pasted, String> {
-    let old = snapshot().unwrap_or_default(); // an unreadable clipboard is not a reason to lose the text
+fn paste_traced(text: &str, keep: bool, held: &dyn Fn() -> bool, wait: Duration, keys: &dyn Fn() -> Result<(), String>) -> Result<Pasted, String> {
+    let old = if keep { vec![] } else { snapshot().unwrap_or_default() }; // an unreadable clipboard is not a reason to lose the text
     let target = target_process();
     let (fg, _) = foreground();
     note(format!("target {} ({target}), foreground {fg}", process_name(target)));
@@ -115,7 +117,7 @@ fn paste_traced(text: &str, held: &dyn Fn() -> bool, wait: Duration) -> Result<P
         note("offered again after an early read");
     }
     RENDER.with(|r| r.borrow_mut().keys_sent = true);
-    if let Err(e) = send_ctrl_v() {
+    if let Err(e) = keys() {
         note(format!("Ctrl+V not sent: {e}"));
         owner.render_now();
         return Ok(Pasted::OnClipboard);
@@ -486,7 +488,7 @@ fn reader_process() -> Option<u32> {
     (pid != 0).then_some(pid)
 }
 
-fn send_ctrl_v() -> Result<(), String> {
+pub(crate) fn send_ctrl_v() -> Result<(), String> {
     let key = |vk: u16, up: bool| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {

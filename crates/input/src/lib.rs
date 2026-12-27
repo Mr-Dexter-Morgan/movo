@@ -1,6 +1,8 @@
 //! Push-to-talk input: the trigger (a mouse button or key with modifiers) seen through low-level hooks, hold vs
 //! click, learning a new trigger, reading the text around the caret and pasting the text at the cursor.
 
+#[doc(hidden)]
+pub mod apart;
 pub mod caret;
 pub mod hooks;
 #[cfg(test)]

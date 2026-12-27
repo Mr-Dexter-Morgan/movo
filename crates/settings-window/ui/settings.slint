@@ -2439,7 +2439,7 @@ export component SettingsWindow inherits Window {
                                         Line { }
                                         Row {
                                             title: @tr("Запам'ятовувати диктовки");
-                                            note: @tr("Останні п'ять можна скопіювати з меню біля годинника, доки Movo не закрито");
+                                            note: @tr("Остання лишається для Ctrl+V замість скопійованого раніше, п'ять останніх є в меню біля годинника");
                                             Toggle {
                                                 checked <=> root.remember;
                                                 toggled => { root.edited(); }
