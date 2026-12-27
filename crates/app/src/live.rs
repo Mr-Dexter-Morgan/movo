@@ -1350,6 +1350,11 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
     let mut pass_card: Option<settings_window::PassCard> = None;
     let mut offers = Offers::default();
     loop {
+        // before the wait: the last event may have made Movo free, and none has to follow it
+        let copied = tx.clone();
+        data.tick(free(c) && !models_ui::downloading(), move |r| {
+            let _ = copied.send(Event::DataCopied(r));
+        });
         let ev = if c.parts.player.active() {
             match rx.recv_timeout(std::time::Duration::from_millis(120)) {
                 Ok(event) => event,
@@ -1370,10 +1375,6 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
         if !c.is_idle() || c.parts.records.phase() != Phase::Idle {
             used_at = Instant::now();
         }
-        let copied = tx.clone();
-        data.tick(free(c) && !models_ui::downloading(), move |r| {
-            let _ = copied.send(Event::DataCopied(r));
-        });
         match ev {
             Event::Input(i, t) => {
                 used_at = Instant::now();
