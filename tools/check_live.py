@@ -80,7 +80,7 @@ u.GetDlgItem.restype = wt.HWND
 k.SuspendThread.argtypes = k.ResumeThread.argtypes = k.CloseHandle.argtypes = [wt.HANDLE]
 
 # places in the window, pixels at 100 %
-RECORDS, PEOPLE, AGENTS, SWAPS = (70, 56), (70, 91), (70, 126), (70, 259)
+RECORDS, PEOPLE, AGENTS, SWAPS = (70, 56), (70, 91), (70, 126), (70, 294)
 FIRST_RECORD = (310, 150)
 AGAIN, AGAIN_START = (725, 62), (706, 146)
 SECOND_CHANGE_OLD, SAVE_CHOSEN = (562, 353), (880, 562)
@@ -92,11 +92,11 @@ ACCESS, WORK_READ_NAME = (898, 81), (858, 192)
 ADD_SWAP = (884, 25)
 OFFER_YES = (262, 75)
 SUMMARY_TAB, MAKE_SUMMARY, STOP_SUMMARY = (532, 170), (697, 412), (890, 220)
-MODELS_PAGE, QWEN, DOWNLOAD, CANCEL, DELETE_MODEL = (70, 392), (290, 181), (483, 337), (474, 363), (472, 363)
+MODELS_PAGE, QWEN, DOWNLOAD, CANCEL, DELETE_MODEL = (70, 427), (290, 181), (483, 337), (474, 363), (472, 363)
 
 
 # Система: «Змінити…», then «Перенести» and «Гаразд» in the window of the move
-SYSTEM_PAGE, CHANGE_DATA, MOVE_DATA, MOVED_OK = (70, 428), [(752, 266), (565, 270)], (697, 424), (710, 343)
+SYSTEM_PAGE, CHANGE_DATA, MOVE_DATA, MOVED_OK = (70, 463), [(752, 266), (565, 270)], (697, 424), (710, 343)
 STOP_MOVE = (699, 363)
 
 # Текст: «До моделі»; Моделі: the emoji's one

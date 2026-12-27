@@ -1082,11 +1082,20 @@ msgstr "Ask about words Movo is not sure of"
 msgid "Запам'ятовувати диктовки"
 msgstr "Remember dictations"
 
-msgid "Остання лишається для Ctrl+V замість скопійованого раніше, п'ять останніх є в меню біля годинника"
-msgstr "The last one stays for Ctrl+V in place of what you copied before; the last five are in the menu by the clock"
+msgid "Остання лишається для Ctrl+V замість того, що ви скопіювали раніше. П'ять останніх нижче, доки Movo не закрито"
+msgstr "The last one stays for Ctrl+V in place of what you copied before. The last five are below until Movo closes"
 
 msgid "Музика під час диктування"
 msgstr "Music while dictating"
 
 msgid "Також відео й інші програми, але не дзвінки. Потім усе повертається"
 msgstr "Videos and other programs too, but not calls. Everything comes back afterwards"
+
+msgid "Диктовки"
+msgstr "Dictations"
+
+msgid "Ще нічого не надиктовано"
+msgstr "Nothing dictated yet"
+
+msgid "Копіювати"
+msgstr "Copy"

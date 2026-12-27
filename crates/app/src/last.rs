@@ -1,51 +1,51 @@
-//! The last dictations, for the tray menu: a click copies one again. Kept in memory only, gone when Movo closes.
+//! The last dictations, for the page «Диктовки»: copied again from there. Kept in memory only, gone when Movo closes.
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
 pub const KEEP: usize = 5;
-const LABEL_CHARS: usize = 40;
 
-static LAST: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
-
-fn push(list: &mut VecDeque<String>, text: &str) {
-    let text = text.trim();
-    if text.is_empty() {
-        return;
-    }
-    list.push_front(text.into());
-    list.truncate(KEEP);
+#[derive(Default)]
+struct Last {
+    /// the newest first; the ids are never used again
+    texts: VecDeque<(i32, String)>,
+    next: i32,
 }
 
-/// How a menu line shows a text: its start in one line; `&` would underline the next letter there.
-fn label(text: &str) -> String {
-    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let short = match line.char_indices().nth(LABEL_CHARS) {
-        Some((at, _)) => format!("{}…", line[..at].trim_end()),
-        None => line,
-    };
-    short.replace('&', "&&")
+static LAST: Mutex<Last> = Mutex::new(Last { texts: VecDeque::new(), next: 0 });
+
+impl Last {
+    fn push(&mut self, text: &str) {
+        if text.trim().is_empty() {
+            return;
+        }
+        self.texts.push_front((self.next, text.into()));
+        self.texts.truncate(KEEP);
+        self.next += 1;
+    }
 }
 
 pub fn add(text: &str) {
     if let Ok(mut l) = LAST.lock() {
-        push(&mut l, text);
+        l.push(text);
     }
 }
 
 pub fn clear() {
     if let Ok(mut l) = LAST.lock() {
-        l.clear();
+        l.texts.clear();
     }
 }
 
-/// What the menu shows and copies, the newest first.
-pub fn list() -> Vec<(String, String)> {
-    LAST.lock().map(|l| l.iter().map(|t| (label(t), t.clone())).collect()).unwrap_or_default()
+/// (id, text), the newest first.
+pub fn list() -> Vec<(i32, String)> {
+    LAST.lock().map(|l| l.texts.iter().cloned().collect()).unwrap_or_default()
 }
 
-pub fn copy(text: &str) -> Result<(), String> {
-    input::paste::put(&[input::paste::text_item(text)], false)
+/// Puts a text on the clipboard; None: it is forgotten already.
+pub fn copy(id: i32) -> Option<Result<(), String>> {
+    let text = list().into_iter().find(|(i, _)| *i == id)?.1;
+    Some(input::paste::put(&[input::paste::text_item(text.trim())], false))
 }
 
 #[cfg(test)]
@@ -54,21 +54,38 @@ mod tests {
 
     #[test]
     fn the_newest_five_stay_newest_first() {
-        let mut l = VecDeque::new();
+        let mut l = Last::default();
         for i in 1..=7 {
-            push(&mut l, &format!("диктовка {i} "));
+            l.push(&format!("диктовка {i} "));
         }
-        push(&mut l, " \n");
-        assert_eq!(l, ["диктовка 7", "диктовка 6", "диктовка 5", "диктовка 4", "диктовка 3"]);
+        l.push(" \n");
+        assert_eq!(l.texts, [7, 6, 5, 4, 3].map(|i| (i - 1, format!("диктовка {i} "))));
+    }
+
+    /// The check below in a process of its own: a window station is for a whole process.
+    #[test]
+    fn a_copied_dictation_is_on_the_clipboard_byte_for_byte() {
+        let me = std::env::current_exe().unwrap();
+        let out = std::process::Command::new(me).args(["--ignored", "--exact", "last::tests::on_a_clipboard_of_its_own"]).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&out.stderr));
     }
 
     #[test]
-    fn a_text_is_kept_whole_and_shown_in_one_short_line() {
-        let text = "Папка \"C:\\нова\" & «Ціна» <b class='x'>\nдругий рядок, який уже не вміщається";
-        let mut l = VecDeque::new();
-        push(&mut l, text);
-        assert_eq!(l[0], text);
-        assert_eq!(label(text), "Папка \"C:\\нова\" && «Ціна» <b class='x'> д…");
-        assert_eq!(label("Так"), "Так");
+    #[ignore = "run by the one above, with a clipboard of its own"]
+    fn on_a_clipboard_of_its_own() {
+        input::apart::enter();
+        let text = "Папка \"C:\\нова\\Ц\" & «Ціна» <b class='x'>м'ята</b> 👍\nдругий рядок";
+        add("старша ");
+        add(&format!("{text} "));
+        let ids: Vec<i32> = list().iter().map(|(id, _)| *id).collect();
+        let stored = |t: &str| t.replace('\n', "\r\n").encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+        for (id, want) in [(ids[1], "старша"), (ids[0], text)] {
+            assert_eq!(copy(id), Some(Ok(())));
+            let there = input::paste::snapshot().unwrap().into_iter().find(|s| s.format == 13).unwrap();
+            assert_eq!(there.data, stored(want));
+        }
+        clear();
+        assert_eq!(copy(ids[0]), None);
     }
 }

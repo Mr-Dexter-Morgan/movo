@@ -9,12 +9,13 @@ import { Agents, AgentRule, AgentRecord, AgentsPage } from "agents.slint";
 import { RecordPlayer, RecordLine, WordPiece, TrackPart, Voices } from "record-player.slint";
 import { RecordCompare, CompareRow } from "record-compare.slint";
 import { Swaps, SwapRow, SwapsPage, WordSwap } from "swaps.slint";
+import { Dictations, DictationRow, DictationsPage } from "dictations.slint";
 import { Unsure, WordQuestion, UnsureStrip, UnsureWord, MarkedText } from "unsure.slint";
 import { RecordSettings } from "record-settings.slint";
 import { Summary, SummaryRow, SummaryChangeRow, SummaryTabs, SummaryPane } from "summary.slint";
 import { SummaryRules } from "summary-rules.slint";
 import { DataFolder, DataFolderRow, DataFolderDialog } from "data-folder.slint";
-export { RecordLine, WordPiece, TrackPart, CompareRow, People, Agents, AgentRule, AgentRecord, Swaps, SwapRow, Unsure, WordQuestion, Summary, SummaryRow, SummaryChangeRow, SummaryRules, DataFolder }
+export { RecordLine, WordPiece, TrackPart, CompareRow, People, Agents, AgentRule, AgentRecord, Dictations, DictationRow, Swaps, SwapRow, Unsure, WordQuestion, Summary, SummaryRow, SummaryChangeRow, SummaryRules, DataFolder }
 export { WhatsNewWindow, WhatsNewVersion } from "whatsnew.slint";
 
 // a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed, 4 stopped, 5 waiting for its
@@ -1387,6 +1388,12 @@ export component SettingsWindow inherits Window {
                     clicked => { root.page = 2; }
                 }
                 NavItem {
+                    text: @tr("Диктовки");
+                    icon: "M 4 12 a 8 8 0 1 0 2.6 -5.9 L 4 8.5 M 4 4 v 4.5 h 4.5 M 12 8 v 4.5 l 3 1.8";
+                    selected: root.page == 11;
+                    clicked => { root.page = 11; }
+                }
+                NavItem {
                     text: @tr("Заміни");
                     icon: "M 4 8 h 14 M 15 4.5 l 3.5 3.5 l -3.5 3.5 M 20 16 h -14 M 9 12.5 l -3.5 3.5 l 3.5 3.5";
                     selected: root.page == 10;
@@ -2208,6 +2215,19 @@ export component SettingsWindow inherits Window {
                         Page {
                             width: parent.width;
                             height: parent.height;
+                            shown: root.page == 11;
+                            fill: true;
+                            // with the 12 px its scroll bar has inside, the cards end where on the other pages
+                            padding-right: 4px;
+                            DictationsPage {
+                                vertical-stretch: 1;
+                                remember <=> root.remember;
+                                switched => { root.edited(); }
+                            }
+                        }
+                        Page {
+                            width: parent.width;
+                            height: parent.height;
                             shown: root.page == 1;
                             GridLayout {
                                 spacing: 10px;
@@ -2433,15 +2453,6 @@ export component SettingsWindow inherits Window {
                                             title: @tr("Підсилювати тихий голос");
                                             Toggle {
                                                 checked <=> root.auto-gain;
-                                                toggled => { root.edited(); }
-                                            }
-                                        }
-                                        Line { }
-                                        Row {
-                                            title: @tr("Запам'ятовувати диктовки");
-                                            note: @tr("Остання лишається для Ctrl+V замість скопійованого раніше, п'ять останніх є в меню біля годинника");
-                                            Toggle {
-                                                checked <=> root.remember;
                                                 toggled => { root.edited(); }
                                             }
                                         }

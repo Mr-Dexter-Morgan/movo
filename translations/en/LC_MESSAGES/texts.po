@@ -862,12 +862,6 @@ msgstr "Write what is right"
 msgid "Запам'ятовувати диктовки"
 msgstr "Remember dictations"
 
-msgid "Скопіювати диктовку"
-msgstr "Copy a dictation"
-
-msgid "Не вдалося скопіювати: буфер обміну зайняла інша програма"
-msgstr "Could not copy: another program is using the clipboard"
-
 msgid "Не чіпати"
 msgstr "Leave it"
 
@@ -876,3 +870,6 @@ msgstr "Make it quieter"
 
 msgid "Ставити на паузу"
 msgstr "Pause it"
+
+msgid "Буфер обміну зайняла інша програма"
+msgstr "Another program is using the clipboard"

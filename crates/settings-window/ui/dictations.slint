@@ -1,0 +1,160 @@
+// The last dictations with the switch that keeps them, all of the section «Диктовки». The texts and the copying go
+// through the global `Dictations`, filled by crates/settings-window/src/dictations.rs.
+
+import { Palette, ScrollView } from "std-widgets.slint";
+import { Btn, Toggle } from "controls.slint";
+import { Card, Line, Row } from "parts.slint";
+
+export struct DictationRow {
+    id: int,
+    text: string,
+    // said while the page is there: it unfolds
+    fresh: bool,
+    // not among the last any more: it folds, then the program takes it away
+    leaving: bool,
+    // for a moment after Копіювати
+    copied: bool,
+}
+
+export global Dictations {
+    // the newest first
+    in property <[DictationRow]> rows;
+    callback copy(int);
+    // the whole list is seen without scrolling
+    in-out property <bool> room;
+}
+
+component DictationLine inherits Rectangle {
+    in property <DictationRow> said;
+    in property <bool> first;
+    // the same for both labels: nothing moves when it changes
+    in property <length> button-width;
+    in property <length> three-lines;
+    property <bool> grown: true;
+    property <float> open: root.grown && !root.said.leaving ? 1 : 0;
+    animate open { duration: 180ms; easing: ease-out; }
+    height: inside.preferred-height * root.open;
+    opacity: root.open;
+    clip: true;
+    init => {
+        if root.said.fresh {
+            root.grown = false;
+            unfold.running = true;
+        }
+    }
+    // the next moment, so the change from 0 is animated
+    unfold := Timer {
+        interval: 10ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.grown = true;
+        }
+    }
+    inside := VerticalLayout {
+        y: 0;
+        height: self.preferred-height;
+        if !root.first: Line { }
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text {
+                    height: min(self.preferred-height, root.three-lines);
+                    text: root.said.text;
+                    color: Palette.foreground;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Btn {
+                    small: true;
+                    width: root.button-width;
+                    text: root.said.copied ? @tr("Скопійовано") : @tr("Копіювати");
+                    clicked => { Dictations.copy(root.said.id); }
+                }
+            }
+        }
+    }
+}
+
+export component DictationsPage inherits ScrollView {
+    in-out property <bool> remember;
+    callback switched();
+    property <bool> room: self.content-height <= self.visible-height;
+    changed room => { Dictations.room = self.room; }
+    init => { Dictations.room = self.room; }
+    property <float> open: root.remember ? 1 : 0;
+    animate open { duration: 180ms; easing: ease-out; }
+    lines := Text {
+        visible: false;
+        text: "А\nА\nА";
+    }
+    copy := Btn {
+        visible: false;
+        small: true;
+        text: @tr("Копіювати");
+    }
+    copied := Btn {
+        visible: false;
+        small: true;
+        text: @tr("Скопійовано");
+    }
+    VerticalLayout {
+        alignment: start;
+        padding-right: 12px;
+        Card {
+            Row {
+                title: @tr("Запам'ятовувати диктовки");
+                note: @tr("Остання лишається для Ctrl+V замість того, що ви скопіювали раніше. П'ять останніх нижче, доки Movo не закрито");
+                Toggle {
+                    checked <=> root.remember;
+                    toggled => { root.switched(); }
+                }
+            }
+        }
+        Rectangle {
+            height: list.preferred-height * root.open;
+            opacity: root.open;
+            visible: root.open > 0;
+            clip: true;
+            list := VerticalLayout {
+                y: 0;
+                height: self.preferred-height;
+                padding-top: 10px;
+                Card {
+                    Rectangle {
+                        property <float> open: Dictations.rows.length == 0 ? 1 : 0;
+                        animate open { duration: 180ms; easing: ease-out; }
+                        height: 52px * self.open;
+                        opacity: self.open;
+                        clip: true;
+                        Text {
+                            x: 14px;
+                            width: parent.width - 28px;
+                            y: 0;
+                            height: 52px;
+                            vertical-alignment: center;
+                            text: @tr("Ще нічого не надиктовано");
+                            color: Palette.foreground.with-alpha(0.65);
+                            overflow: elide;
+                        }
+                    }
+                    for r[i] in Dictations.rows: DictationLine {
+                        said: r;
+                        first: i == 0;
+                        button-width: max(copy.min-width, copied.min-width);
+                        three-lines: lines.preferred-height;
+                    }
+                }
+            }
+        }
+    }
+}

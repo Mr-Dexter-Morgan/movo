@@ -26,7 +26,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use texts::swap::{Replacements, Swap};
-use settings_window::{DataAction, DataFolder, DataState, DataView, Swaps, Unsure, Summary, SummaryAction, SummaryChange, SummaryLine, SummaryPart, SummaryPoint, SummaryRule, SummaryRules, SummaryRulesView, SummaryState, SummaryView, Agents, AgentsAction, AgentsView, Allowed, Contact, Contacts, Form, Hooks, People, PeopleAction};
+use settings_window::{DataAction, DataFolder, DataState, DataView, Dictations, Swaps, Unsure, Summary, SummaryAction, SummaryChange, SummaryLine, SummaryPart, SummaryPoint, SummaryRule, SummaryRules, SummaryRulesView, SummaryState, SummaryView, Agents, AgentsAction, AgentsView, Allowed, Contact, Contacts, Form, Hooks, People, PeopleAction};
 
 use slint::platform::Key;
 use slint::{ComponentHandle, Model};
@@ -189,7 +189,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (sum, playback, choose, people, form) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
-    let (rule, writer, dat) = (asked.clone(), asked.clone(), asked.clone());
+    let (rule, writer, dat, dictation) = (asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (words, swaps, agents, back, seen, chosen) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (m1, m2, m3, m4, t1, s1) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
@@ -215,6 +215,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         record_rename: Box::new(move |k, s, n| r6.borrow_mut().push(format!("rename {k} {s} [{n}]"))),
         record_retitle: Box::new(move |k, n| t1.borrow_mut().push(format!("retitle {k} [{n}]"))),
         agents: Box::new(move |a| agents.borrow_mut().push(format!("agents {a:?}"))),
+        dictation_copy: Box::new(move |id| dictation.borrow_mut().push(format!("copy dictation {id}"))),
         record_words: Box::new(move |k, a| words.borrow_mut().push(format!("words {k} {a:?}"))),
         replacements: Box::new(move |r| swaps.borrow_mut().push(format!("replacements {r:?}"))),
         record_note_seen: Box::new(move |k| seen.borrow_mut().push(format!("note seen {k}"))),
@@ -255,6 +256,7 @@ fn quiet_hooks() -> Hooks {
         record_retitle: Box::new(|_, _| {}),
         people: Box::new(|_| {}),
         agents: Box::new(|_| {}),
+        dictation_copy: Box::new(|_| {}),
         replacements: Box::new(|_| {}),
         record_words: Box::new(|_, _| {}),
         record_title_back: Box::new(|_| {}),
@@ -2152,9 +2154,57 @@ fn main() {
                 asked.borrow_mut().clear();
                 click(BESIDE_MARK.0, BESIDE_MARK.1);
                 ok(asked.borrow().iter().any(|a| a.contains("FromLine")), &format!("a click beside the word plays the line: {:?}", asked.borrow()));
-                settings_window::close();
+                w(|ui| {
+                    ui.set_remember(true);
+                    ui.set_page(11);
+                });
+                settings_window::dictations(vec![]);
             }
             165 => {
+                shot("dictations-empty");
+                ok(rows_of_dictations().is_empty(), "nothing dictated yet");
+                settings_window::dictations(said(1));
+            }
+            167 => {
+                shot("dictations-one");
+                ok(rows_of_dictations() == [(1, false)], "a dictation comes to the open page");
+                settings_window::dictations(said(5));
+            }
+            169 => {
+                shot("dictations");
+                ok(rows_of_dictations().iter().map(|r| r.0).eq([5, 4, 3, 2, 1]), "the last five, the newest first");
+                asked.borrow_mut().clear();
+                click(COPY_AT.0, COPY_AT.1);
+                ok(*asked.borrow() == ["copy dictation 5"], &format!("Копіювати asks for its text: {:?}", asked.borrow()));
+                settings_window::dictation_copied(5);
+            }
+            170 => {
+                shot("dictations-copied");
+                ok(rows_of_dictations()[0] == (5, true), "the button says it is copied");
+                settings_window::dictations(said(6));
+            }
+            172 => {
+                shot("dictations-long");
+                ok(rows_of_dictations().iter().map(|r| r.0).eq([6, 5, 4, 3, 2]), "the sixth takes the place of the first");
+                ok(w(|ui| ui.global::<Dictations>().get_room()) == Some(true), "five with long ones fit the smallest window");
+            }
+            173 => {
+                ok(rows_of_dictations()[1] == (5, false), "«Скопійовано» was there for a moment");
+                w(|ui| ui.set_remember(false));
+                settings_window::dictations(vec![]);
+            }
+            174 => {
+                shot("dictations-off");
+                ok(rows_of_dictations().is_empty(), "switched off: the texts are gone");
+                w(|ui| ui.set_remember(true));
+                size(1920.0, 1080.0);
+                settings_window::dictations(said(6));
+            }
+            176 => {
+                shot("dictations-wide");
+                settings_window::close();
+            }
+            178 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });
@@ -2164,6 +2214,27 @@ fn main() {
         }
     });
     slint::run_event_loop_until_quit().unwrap();
+}
+
+/// «Копіювати» of the first dictation in a window 960 × 600, on the button in both languages.
+const COPY_AT: (f32, f32) = (903.0, 97.0);
+
+/// The last five of `count` invented dictations, the newest first.
+fn said(count: i32) -> Vec<(i32, String)> {
+    let texts = [
+        "Дякую, ти мене дуже виручила",
+        "Заїду по них завтра після шостої, тільки напиши адресу",
+        "Перевір, будь ласка, рахунок за грудень. Там двічі порахували доставку, а знижки немає зовсім. Якщо не помиляюся, має бути на триста гривень менше, але краще глянь сама й напиши їм до п'ятниці",
+        "Зустріч переносимо на середу, о пів на третю",
+        "Папка \"C:\\нова\" & «Ціна» <b>м'ята</b>",
+    ];
+    let long = "Слово за словом виходить дуже довгий текст, який на сторінку не вміститься. ".repeat(80);
+    (1..=count).rev().take(5).map(|i| (i, texts.get(i as usize - 1).map_or(long.clone(), |t| t.to_string()))).collect()
+}
+
+/// (id, just copied) of the dictations on the page.
+fn rows_of_dictations() -> Vec<(i32, bool)> {
+    settings_window::with_window(|ui| ui.global::<Dictations>().get_rows().iter().map(|r| (r.id, r.copied)).collect()).unwrap_or_default()
 }
 
 /// The data folder as the program tells it: the usual one, or `D:\Movo` after a move.

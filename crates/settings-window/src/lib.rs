@@ -18,12 +18,14 @@ mod people;
 mod summary;
 mod summary_rules;
 mod data_folder;
+mod dictations;
 mod swaps;
 mod track;
 mod unsure;
 pub mod whatsnew;
 
 pub use agents::{AgentsAction, AgentsView, Allowed, agents, agents_copied};
+pub use dictations::{dictation_copied, dictations};
 pub use summary::{SummaryAction, SummaryChange, SummaryLine, SummaryPart, SummaryPoint, SummaryState, SummaryView, summary};
 pub use summary_rules::{SummaryRule, SummaryRulesView, summary_rules};
 pub use data_folder::{DataAction, DataState, DataView, data_folder};
@@ -62,7 +64,7 @@ pub struct Form {
     pub emoji: bool,
     pub emoji_places: Vec<String>,
     pub emoji_place: usize,
-    /// the last dictations can be copied from the tray menu
+    /// the last dictations are kept: on the page «Диктовки» and the last one on the clipboard
     pub remember: bool,
     /// what other programs play during a dictation
     pub music_list: Vec<String>,
@@ -404,6 +406,8 @@ pub struct Hooks {
     pub people: Box<dyn Fn(PeopleAction)>,
     /// what agents may open changed: answer later, outside the call
     pub agents: Box<dyn Fn(AgentsAction)>,
+    /// copy the dictation with this id: answer with `dictation_copied`
+    pub dictation_copy: Box<dyn Fn(i32)>,
     /// the words written the user's way: the whole list after a change, kept at once
     pub replacements: Box<dyn Fn(texts::swap::Replacements)>,
     /// (record key, what the user said of words Movo is not sure of)
@@ -491,6 +495,7 @@ struct Open {
     found: Option<std::collections::HashSet<String>>,
     people: people::State,
     agents: AgentsView,
+    dictations: dictations::State,
     swaps: swaps::State,
     unsure: unsure::State,
     summary: summary::State,
@@ -743,6 +748,8 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     });
     people::connect(&ui);
     agents::connect(&ui);
+    let dictations = dictations::State::default();
+    dictations::connect(&ui, &dictations);
     swaps::connect(&ui);
     unsure::connect(&ui);
     summary::connect(&ui);
@@ -803,7 +810,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     when_made(&ui);
     let compare_rows: Rc<VecModel<CompareRow>> = Default::default();
     ui.set_compare_rows(compare_rows.clone().into());
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, picks: Default::default(), compare_rows, speakers, lines, rows: vec![], found: None, people: Default::default(), agents: Default::default(), swaps: Default::default(), unsure: Default::default(), summary: Default::default(), summary_rules: Default::default(), data: Default::default() }));
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, picks: Default::default(), compare_rows, speakers, lines, rows: vec![], found: None, people: Default::default(), agents: Default::default(), dictations, swaps: Default::default(), unsure: Default::default(), summary: Default::default(), summary_rules: Default::default(), data: Default::default() }));
     people(Contacts::default());
     // a new window has no search: one typed in a window closed since no longer holds
     with(|o| (o.hooks.record_search)(String::new()));

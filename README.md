@@ -61,7 +61,7 @@ Hold a mouse button or a key, speak, release: the text is pasted at the cursor, 
 - AI agents on your PC can find and read the recordings you open to them. Off until you turn it on; what an agent in the cloud reads goes to its server.
 - Summaries of recorded conversations: the main points, decisions, tasks and open questions, when you ask or by themselves for the people and categories you choose. The model (2.6 GB) is downloaded in the settings and runs on your graphics card.
 - Emoji by mood in dictation, after sentences or at the end of the text. Off until you download the model (289 MB) and turn them on.
-- The last dictation can stay on the clipboard for Ctrl+V, in place of what you copied before, and the last five can be copied again from the tray menu. They are never written to disk and are gone when Movo closes. Off until you turn it on.
+- The last dictation can stay on the clipboard for Ctrl+V, in place of what you copied before, and the last five can be copied again in the **Dictations** section. They are never written to disk and are gone when Movo closes. Off until you turn it on.
 - Music and videos can get quieter or pause while you dictate, and come back afterwards. Off until you turn it on; calls are left alone.
 - A more accurate model for Ukrainian conversations, Parakeet UK, can be downloaded in the settings (640 MB). It runs on your PC too.
 - Interface in Ukrainian or English (as Windows, or your choice).
@@ -103,7 +103,8 @@ Open the tray menu, **Settings**.
 | People | the people from your recordings, their categories and the conversations with them |
 | Agents | which recordings AI agents may read or name: by category, or your conversations with one person; off until you turn it on. An agent is connected with a text pasted into its chat or through MCP |
 | Button | the dictation button; whether Esc cancels a recording |
-| Text | dictation language(s), emoji, fitting to the field, first letter, end of the text, space after it, paragraphs for long texts, quiet voice, remembering the last dictations |
+| Text | dictation language(s), emoji, fitting to the field, first letter, end of the text, space after it, paragraphs for long texts, quiet voice |
+| Dictations | keep the last dictations: the latest one on the clipboard, the last five to copy again |
 | Replacements | words Movo keeps getting wrong and how to write them; in dictation, in recordings or both |
 | Microphone | the device; open only while recording; music while dictating: leave it, make it quieter or pause it |
 | Indicator | show or hide it, where it sits (six places, distances from the edges), size, transparency, theme |
