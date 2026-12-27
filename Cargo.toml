@@ -12,3 +12,17 @@ publish = false
 opt-level = 3
 lto = "thin"
 codegen-units = 1
+
+# For a copy that is only tried, never shipped or measured: built again in far less time.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
+# The generated window and the app's own code, the parts that are built again.
+[profile.quick.package.settings-window]
+opt-level = 1
+
+[profile.quick.package.movo]
+opt-level = 1
