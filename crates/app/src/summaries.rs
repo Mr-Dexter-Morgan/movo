@@ -20,6 +20,8 @@ use crate::summary_model;
 
 /// How often a summary that waits for a recording or a pass looks again.
 const LOOK: Duration = Duration::from_millis(500);
+/// Work that ends at once is still seen: a second failure like the first would look as if nothing had been done.
+const SEEN: Duration = Duration::from_millis(800);
 /// When one made by itself looks again whether the video card has room.
 const ROOM: Duration = Duration::from_secs(5 * 60);
 
@@ -231,6 +233,7 @@ impl Summaries {
             .spawn(move || {
                 loop {
                     let job = next(&mine, &free);
+                    let begun = Instant::now();
                     moved();
                     let tell = |stage: Stage| {
                         if let Some(r) = lock(&mine).running.as_mut() {
@@ -239,6 +242,11 @@ impl Summaries {
                         moved();
                     };
                     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&job.dir, job.detailed, job.stop.clone(), &tell))).unwrap_or_else(|_| Err(text("stopped by an error").into()));
+                    if matches!(r, Ok(Kept::Same) | Err(_)) {
+                        while begun.elapsed() < SEEN && !job.stop.load(Ordering::SeqCst) {
+                            std::thread::sleep(Duration::from_millis(20));
+                        }
+                    }
                     {
                         let mut s = lock(&mine);
                         s.running = None;
@@ -471,6 +479,8 @@ mod tests {
             s.add(d.clone(), false);
             until(|| matches!(s.stage(&d), Some(Stage::Failed(_))));
             s.add(d.clone(), false);
+            std::thread::sleep(SEEN / 2);
+            assert!(matches!(s.stage(&d), Some(Stage::Starting | Stage::Working(_))), "a failure at once: the work is seen first");
             until(|| matches!(s.stage(&d), Some(Stage::Failed(_))));
             s.stop(&d);
             assert_eq!(s.stage(&d), None);

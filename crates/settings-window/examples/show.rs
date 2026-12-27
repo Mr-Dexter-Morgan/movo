@@ -1955,6 +1955,13 @@ fn main() {
             135 => {
                 shot("record-summary");
                 ok(w(|ui| ui.global::<Summary>().get_rows().row_count()) == Some(7), "every point is there");
+                for (y, detailed) in [(205.0, false), (237.0, true)] {
+                    asked.borrow_mut().clear();
+                    click(926.0, 170.0);
+                    click(830.0, y);
+                    let now = asked.borrow().last().cloned().unwrap_or_default();
+                    ok(now == format!("summary {OPENED} {:?}", SummaryAction::Make(Some(detailed))), &format!("«Зробити ще раз» by the mouse, detailed {detailed}: {now}"));
+                }
                 w(|ui| ui.invoke_summary_go(12));
             }
             136 => {

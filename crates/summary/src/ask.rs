@@ -67,6 +67,16 @@ fn write_in(t: &Talk) -> String {
     format!("Write every text in {}{own}.", t.language())
 }
 
+/// Without it a model writes of the user as of the other person. Only for `about`: see `WHO` for what the word does to points.
+fn mine(t: &Talk) -> String {
+    let me = records::who(records::Who::Me);
+    if t.name_of("me") != Some(me.as_str()) {
+        return String::new();
+    }
+    let example = if t.language() == "Ukrainian" { " (я запропонував, я виправив)" } else { "" };
+    format!("In about, write of \"{me}\" in the first person{example} and of the others in the third. ")
+}
+
 fn obj(fields: Vec<(&str, Value)>) -> Value {
     let required: Vec<&str> = fields.iter().map(|f| f.0).collect();
     json!({ "type": "object", "properties": fields.iter().map(|(k, v)| (k.to_string(), v.clone())).collect::<serde_json::Map<_, _>>(), "required": required, "additionalProperties": false })
@@ -97,9 +107,9 @@ pub(crate) fn points(t: &Talk, from: usize, to: usize, most: usize) -> Question 
     }
     Question {
         system: system(t),
-        user: format!("{}\n\nabout: 1-3 sentences, what the talk is about and how it ended. {kinds}{LINES} {}", t.numbered(from, to), write_in(t)),
+        user: format!("{}\n\nabout: 1-3 sentences, what the talk is about and how it ended. {}{kinds}{LINES} {}", t.numbered(from, to), mine(t), write_in(t)),
         schema: obj(f),
-        max_tokens: 3000,
+        max_tokens: 2900,
     }
 }
 
@@ -218,7 +228,7 @@ pub(crate) fn still_open(answer: &str, questions: Vec<Point>, most: usize) -> Ve
 pub(crate) fn about(t: &Talk, parts: &[String]) -> Question {
     Question {
         system: system(t),
-        user: format!("Notes of the parts of one talk, in order:\n{}\n\nabout: 2-3 sentences, what the whole talk is about and how it ended. {}", parts.iter().map(|p| format!("- {p}")).collect::<Vec<_>>().join("\n"), write_in(t)),
+        user: format!("Notes of the parts of one talk, in order:\n{}\n\nabout: 2-3 sentences, what the whole talk is about and how it ended. {}{}", parts.iter().map(|p| format!("- {p}")).collect::<Vec<_>>().join("\n"), mine(t), write_in(t)),
         schema: obj(vec![("about", json!({ "type": "string" }))]),
         max_tokens: 400,
     }
@@ -353,6 +363,18 @@ pub(crate) mod tests {
             assert_eq!(when(&json!(v)), "", "{v}");
         }
         assert_eq!(when(&json!(" до п'ятниці ")), "до п'ятниці");
+    }
+
+    #[test]
+    fn the_user_is_told_from_the_others() {
+        let first = |me: &str| {
+            let mut t = talk(&[(me, "Я виправлю права"), ("Оля", "Дякую")]);
+            t.lines[0].key = "me".into();
+            [points(&t, 0, 2, 5).user, about(&t, &["а".into()]).user].map(|q| q.contains("first person"))
+        };
+        assert_eq!((first("Я"), first("Влад")), ([true; 2], [false; 2]));
+        let t = talk(&[("Мовець 1", "a"), ("Мовець 2", "b")]);
+        assert!(!points(&t, 0, 2, 5).user.contains("first person"));
     }
 
     const ANSWER: &str = r#"{"about":"Про \"сайт\", {і} [ціну]","decisions":[{"text":"Запуск п'ятого","lines":[2]},{"text":"Нема такого рядка","lines":[9]}],"tasks":[{"text":"Надіслати ключі","who":"Оля","due":"завтра","lines":[1,2]}],"questions":[{"text":"Ціна 700","lines":[3]}]}"#;

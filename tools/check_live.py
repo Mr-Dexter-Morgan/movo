@@ -98,6 +98,10 @@ ACCESS, WORK_READ_NAME = (898, 81), (858, 192)
 ADD_SWAP = (884, 25)
 OFFER_YES = (262, 75)
 SUMMARY_TAB, MAKE_SUMMARY, STOP_SUMMARY = (532, 170), (697, 412), (890, 220)
+# «Спробувати ще раз» after a failure
+TRY_AGAIN = (868, 243)
+# «Зробити ще раз»: the button, then «Швидко»
+SUMMARY_AGAIN = [(926, 170), (830, 205)]
 # «Надіслати» in the question before a text goes to a server
 SEND = (680, 377)
 # Моделі, «Сервер для підсумків»: its row, «Від’єднати» with the names' switch above it, «Під’єднати» under one server found
@@ -574,6 +578,15 @@ def summary(m: Movo, _tmp: Path):
         time.sleep(1)
         if m.shots and (shot := m.picture()):
             m.keep(shot, "summary")
+        server.slow = 5
+        m.click(*SUMMARY_AGAIN)
+        if m.shots and (shot := m.picture()):
+            m.keep(shot, "summary-again")
+        m.check(until(lambda: len(server.asked) == 3, 10), "«Зробити ще раз» asks the server again")
+        time.sleep(7)
+        if m.shots and (shot := m.picture()):
+            m.keep(shot, "summary-again-same")
+        server.slow = 0
         # Моделі: disconnected, then the same server found by Movo as a program known to keep texts here
         saved = lambda: read(m.home / "movo.json")["summary_server"]  # noqa: E731
         m.click(MODELS_PAGE, SERVER_ROW)
@@ -603,6 +616,9 @@ def summary(m: Movo, _tmp: Path):
         m.check(not made.exists(), "a server that is gone makes nothing")
         if m.shots and (shot := m.picture()):
             m.keep(shot, "summary-server-gone")
+        m.click(TRY_AGAIN)
+        if m.shots and (shot := m.picture()):
+            m.keep(shot, "summary-server-gone-again")
         # its port taken by a program that sends texts on: found out before the text goes
         m.quit()
         server = Answers(server.server_port, passes=True)
