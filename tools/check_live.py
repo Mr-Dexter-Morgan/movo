@@ -21,7 +21,8 @@ calls: `fake_call` takes the microphone and plays: alone on the microphone it is
 
 summary: a stand-in server on 127.0.0.1 is connected in the settings; nothing goes to it before «Надіслати» in the question,
   names are hidden, «Скасувати» ends the request, asked again there is no question and the summary is kept beside the record
-  with its points at lines of the text and the server that made it; a server that is gone is told on the page.
+  with its points at lines of the text and the server that made it; disconnected in Моделі, found there again by Movo and
+  connected; a server that is gone is told on the page.
 model (the same, and auto and download, only while the program shows the models for summaries: BUILT_IN below; with --models,
   a store holding the downloaded model qwen3.5-4b; the video card is used for about a minute): the summary of an invented talk is asked on its page, stopped, asked again and kept beside the record with its points
   at lines of the text; the program killed leaves no model running; the real model file is only linked.
@@ -99,6 +100,8 @@ OFFER_YES = (262, 75)
 SUMMARY_TAB, MAKE_SUMMARY, STOP_SUMMARY = (532, 170), (697, 412), (890, 220)
 # «Надіслати» in the question before a text goes to a server
 SEND = (680, 377)
+# Моделі, «Сервер для підсумків»: its row, «Від’єднати» with the names' switch above it, «Під’єднати» under one server found
+SERVER_ROW, DISCONNECT, CONNECT = (290, 238), (474, 380), (475, 489)
 MODELS_PAGE, QWEN, DOWNLOAD, CANCEL, DELETE_MODEL = (70, 427), (290, 181), (483, 337), (474, 363), (472, 363)
 
 
@@ -495,6 +498,9 @@ class Answers(ThreadingHTTPServer):
             def log_message(self, *_):
                 pass
 
+            def do_GET(self):
+                self.answer({"object": "list", "data": [{"id": "stand-in", "object": "model", "owned_by": "library"}]})
+
             def do_POST(self):
                 self.server.asked.append(self.rfile.read(int(self.headers["Content-Length"])).decode("utf-8"))
                 end = time.time() + self.server.slow
@@ -506,6 +512,9 @@ class Answers(ThreadingHTTPServer):
                             return
                     except TimeoutError:
                         pass
+                self.answer(said)
+
+            def answer(self, said: dict):
                 body = json.dumps(said).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -534,7 +543,7 @@ def summary(m: Movo, _tmp: Path):
     server = Answers()
     try:
         # a program that is not known: the text may go further, so it is asked about
-        connected = {"service": "own", "address": f"http://127.0.0.1:{server.server_port}/v1", "models": {"own": {"id": "stand-in"}}}
+        connected = {"service": "own", "address": f"http://127.0.0.1:{server.server_port}/v1", "models": {"own": {"id": "stand-in"}}, "ports": [server.server_port]}
         m.write("movo.json", {**read(m.home / "movo.json"), "summary_server": connected})
         server.slow = 60
         m.start()
@@ -558,6 +567,19 @@ def summary(m: Movo, _tmp: Path):
         time.sleep(1)
         if m.shots and (shot := m.picture()):
             m.keep(shot, "summary")
+        # Моделі: disconnected, then the same server found by Movo as a program known to keep texts here
+        saved = lambda: read(m.home / "movo.json")["summary_server"]  # noqa: E731
+        m.click(MODELS_PAGE, SERVER_ROW, DISCONNECT)
+        m.check(until(lambda: not saved().get("service") and not saved().get("consent"), 5), "«Від’єднати» forgets the server and the consent")
+        time.sleep(2)
+        if m.shots and (shot := m.picture()):
+            m.keep(shot, "server-found")
+        m.click(CONNECT)
+        m.check(until(lambda: saved().get("service") == "own" and saved().get("engine") == "Ollama", 10), "found on this PC by itself, it is connected")
+        m.check((saved().get("consent") or {}).get("local") is True and saved()["models"]["own"]["id"] == "stand-in", "with its model, and no question is left to ask")
+        time.sleep(1)
+        if m.shots and (shot := m.picture()):
+            m.keep(shot, "server-connected")
         old = made.read_bytes()
         m.quit()
         m.check(made.read_bytes() == old and read(m.home / "movo.json")["summary_server"]["consent"], "it stays after the program ends, and so does the consent")
