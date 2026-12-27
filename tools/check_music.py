@@ -1,5 +1,5 @@
 """Checks «Музика під час диктування» against real programs of our own: one that plays into the virtual cable gets quieter
-and gets its volume back, also after Movo died meanwhile; a muted player with Windows' media controls is paused and plays
+and gets its volume back, both by a fade whose steps are watched, also after Movo closed or died in the middle of one; a muted player with Windows' media controls is paused and plays
 again, one paused before is left alone. Other programs are never touched, whatever they play.
 
 python -X utf8 tools/check_music.py      needs `cargo build --release -p audio --examples`
@@ -67,8 +67,9 @@ def main():
                 p = subprocess.Popen([str(PLAY), str(f), str(SECONDS)], env={**os.environ, "MOVO_PLAY_TO": CABLE})
                 started.append(p)
                 time.sleep(1.5)
-                ok, out = rust(exe, "a_real_program_gets_its_volume_back", MUSIC_PID=str(p.pid))
+                ok, out = rust(exe, "a_real_program_fades_and_gets_its_volume_back", MUSIC_PID=str(p.pid))
                 print("PASS" if ok else f"FAIL\n{out[-2500:]}\n", "the volume of a real program")
+                print("\n".join(f"     {line}" for line in out.splitlines() if line.startswith("to ")))
                 failed |= not ok
             else:
                 print("SKIP the volume of a real program: no virtual cable")
