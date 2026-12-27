@@ -22,7 +22,7 @@ calls: `fake_call` takes the microphone and plays: alone on the microphone it is
 summary: a stand-in server on 127.0.0.1 is connected in the settings; nothing goes to it before «Надіслати» in the question,
   names are hidden, «Скасувати» ends the request, asked again there is no question and the summary is kept beside the record
   with its points at lines of the text and the server that made it; disconnected in Моделі, found there again by Movo and
-  connected; a server that is gone is told on the page.
+  connected; a server that is gone is told on the page; another program at its port ends the consent and gets no text.
 model (the same, and auto and download, only while the program shows the models for summaries: BUILT_IN below; with --models,
   a store holding the downloaded model qwen3.5-4b; the video card is used for about a minute): the summary of an invented talk is asked on its page, stopped, asked again and kept beside the record with its points
   at lines of the text; the program killed leaves no model running; the real model file is only linked.
@@ -485,10 +485,11 @@ def servers(m: Movo) -> int:
 
 
 class Answers(ThreadingHTTPServer):
-    """A server that writes one summary for whatever is asked, `slow` seconds later; `asked` keeps the questions."""
+    """Ollama that writes one summary for whatever is asked, `slow` seconds later; `asked` keeps the questions.
+    `passes`: an aggregator with the same words instead."""
 
-    def __init__(self):
-        self.asked, self.slow, self.left = [], 0.0, 0
+    def __init__(self, port: int = 0, passes: bool = False):
+        self.asked, self.slow, self.left, self.passes = [], 0.0, 0, passes
         text = json.dumps({"about": "Випуск у четвер", "decisions": [{"text": "Віддати збірку в четвер", "who": "", "due": "", "lines": [2]}],
                            "tasks": [{"text": "Написати тексти", "who": "Мовець 2", "due": "до середи", "lines": [4]},
                                      {"text": "Зробити знімки", "who": "Мовець 1", "due": "завтра", "lines": [5]}], "questions": []}, ensure_ascii=False)
@@ -499,7 +500,13 @@ class Answers(ThreadingHTTPServer):
                 pass
 
             def do_GET(self):
-                self.answer({"object": "list", "data": [{"id": "stand-in", "object": "model", "owned_by": "library"}]})
+                if self.path == "/v1/models":
+                    more = {"local": False} if self.server.passes else {}
+                    self.answer({"object": "list", "data": [{"id": "stand-in", "object": "model", "owned_by": "library", **more}]})
+                elif self.path == "/api/tags" and not self.server.passes:
+                    self.answer({"models": [{"name": "stand-in", "digest": "a1"}]})
+                else:
+                    self.answer({})
 
             def do_POST(self):
                 self.server.asked.append(self.rfile.read(int(self.headers["Content-Length"])).decode("utf-8"))
@@ -522,7 +529,7 @@ class Answers(ThreadingHTTPServer):
                 self.end_headers()
                 self.wfile.write(body)
 
-        super().__init__(("127.0.0.1", 0), H)
+        super().__init__(("127.0.0.1", port), H)
         self.daemon_threads = True
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
@@ -540,9 +547,9 @@ def talk(m: Movo) -> Path:
 
 def summary(m: Movo, _tmp: Path):
     made = talk(m) / "summary.json"
-    server = Answers()
+    server = Answers(passes=True)
     try:
-        # a program that is not known: the text may go further, so it is asked about
+        # it may send the text further, so it is asked about
         connected = {"service": "own", "address": f"http://127.0.0.1:{server.server_port}/v1", "models": {"own": {"id": "stand-in"}}, "ports": [server.server_port]}
         m.write("movo.json", {**read(m.home / "movo.json"), "summary_server": connected})
         server.slow = 60
@@ -569,7 +576,10 @@ def summary(m: Movo, _tmp: Path):
             m.keep(shot, "summary")
         # Моделі: disconnected, then the same server found by Movo as a program known to keep texts here
         saved = lambda: read(m.home / "movo.json")["summary_server"]  # noqa: E731
-        m.click(MODELS_PAGE, SERVER_ROW, DISCONNECT)
+        m.click(MODELS_PAGE, SERVER_ROW)
+        time.sleep(1)
+        server.passes = False
+        m.click(DISCONNECT)
         m.check(until(lambda: not saved().get("service") and not saved().get("consent"), 5), "«Від’єднати» forgets the server and the consent")
         time.sleep(2)
         if m.shots and (shot := m.picture()):
@@ -593,6 +603,17 @@ def summary(m: Movo, _tmp: Path):
         m.check(not made.exists(), "a server that is gone makes nothing")
         if m.shots and (shot := m.picture()):
             m.keep(shot, "summary-server-gone")
+        # its port taken by a program that sends texts on: found out before the text goes
+        m.quit()
+        server = Answers(server.server_port, passes=True)
+        m.start()
+        m.open()
+        m.click(FIRST_RECORD, SUMMARY_TAB, MAKE_SUMMARY)
+        m.check(until(lambda: not saved().get("consent"), 10) and saved().get("engine") == "WR LLM Aggregator", "another program at the port: the consent is over")
+        m.check(not server.asked and not made.exists(), "and it gets no text")
+        time.sleep(1)
+        if m.shots and (shot := m.picture()):
+            m.keep(shot, "summary-server-changed")
     finally:
         m.quit()
         server.server_close()
