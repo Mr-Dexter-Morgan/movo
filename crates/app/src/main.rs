@@ -14,6 +14,7 @@ mod emoji;
 mod last;
 mod music;
 mod keep;
+mod keys;
 mod live;
 mod mic_watch;
 mod models_ui;
@@ -32,9 +33,13 @@ mod records_ui;
 mod replacements;
 mod settings;
 mod settings_form;
+mod server_ui;
 mod summaries;
+#[cfg(test)]
+mod summary_matrix;
 mod summary_model;
 mod summary_rules;
+mod summary_server;
 mod summary_ui;
 mod text_edges;
 mod tray;
@@ -63,6 +68,7 @@ fn main() -> ExitCode {
             // the start-with-Windows value of this copy goes with it
             if let Ok(exe) = std::env::current_exe() {
                 let _ = autostart::RunValue::real().disable(&autostart::command_for(&exe));
+                keys::Keys::default().remove_all();
                 // no window may be shown here: the user chose in the settings beforehand
                 records::place::choose(records::place::chosen_in(&live::settings_path(&exe)));
                 let _ = recording::on_uninstall(&live::settings_path(&exe), &records::root());

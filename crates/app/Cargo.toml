@@ -20,6 +20,7 @@ audio = { path = "../audio" }
 pill = { path = "../pill" }
 settings-window = { path = "../settings-window" }
 serde_json = { version = "=1.0.145", features = ["preserve_order"] }
+zeroize = "=1.9.2"
 windows-core = "=0.62.2"
 windows = { version = "=0.62.2", features = [
     "Foundation_Collections",
@@ -28,6 +29,7 @@ windows = { version = "=0.62.2", features = [
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
+    "Win32_Security_Credentials",
     "Win32_System_Com",
     "Win32_System_Console",
     "Win32_System_Diagnostics_ToolHelp",
@@ -39,6 +41,9 @@ windows = { version = "=0.62.2", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[dev-dependencies]
+summary = { path = "../summary", features = ["stand"] }
 
 [build-dependencies]
 winresource = "0.1.34"

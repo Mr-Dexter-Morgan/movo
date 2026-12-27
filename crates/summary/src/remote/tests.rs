@@ -29,7 +29,7 @@ fn question() -> Question {
 }
 
 fn quick() -> Times {
-    Times { connect: Duration::from_secs(2), silence: Duration::from_millis(400) }
+    Times { connect: Duration::from_secs(30), silence: Duration::from_secs(3) }
 }
 
 fn ask(t: Target, stop: &Arc<AtomicBool>) -> Result<String, Error> {

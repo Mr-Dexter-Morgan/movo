@@ -4,6 +4,7 @@ import { Toggle, Choice } from "controls.slint";
 import { Card, Line, Row } from "parts.slint";
 import { Dialog } from "dialog.slint";
 import { SummarySettings } from "summary-rules.slint";
+import { SummaryServer } from "summary-server.slint";
 
 export component RecordSettings inherits Dialog {
     in-out property <bool> offer;
@@ -17,7 +18,8 @@ export component RecordSettings inherits Dialog {
     callback edited();
     callback models();
     title: @tr("Налаштування запису");
-    tabs: [@tr("Запис"), @tr("Текст"), @tr("Підсумки")];
+    // a server makes no summaries by itself
+    tabs: SummaryServer.used ? [@tr("Запис"), @tr("Текст")] : [@tr("Запис"), @tr("Текст"), @tr("Підсумки")];
     if root.tab == 0: Card {
         Row {
             title: @tr("Пропонувати запис, коли програма починає дзвінок");

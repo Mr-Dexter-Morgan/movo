@@ -873,3 +873,117 @@ msgstr "Pause it"
 
 msgid "Буфер обміну зайняла інша програма"
 msgstr "Another program is using the clipboard"
+
+msgid "У ключі є зайві символи. Скопіюйте його ще раз."
+msgstr "The key has characters that do not belong in it. Copy it again."
+
+msgid "Вставте ключ."
+msgstr "Paste the key."
+
+msgid "Порти — це числа від 1 до 65535 через кому, не більше двадцяти."
+msgstr "Ports are numbers from 1 to 65535 separated by commas, twenty at most."
+
+msgid "Адреса не підходить. Вона має виглядати так: {}"
+msgstr "This address will not work. It should look like this: {}"
+
+msgid "Для сервера не на цьому комп’ютері потрібна адреса, що починається з https://"
+msgstr "A server that is not on this computer needs an address that starts with https://"
+
+msgid "Виберіть сервер."
+msgstr "Choose a server."
+
+msgid "{} відповідає. Можна робити підсумки."
+msgstr "{} answers. You can make summaries."
+
+msgid "{} відповідає. Виберіть модель."
+msgstr "{} answers. Choose a model."
+
+msgid "Сервер"
+msgstr "Server"
+
+msgid "порт {} · потрібен ключ"
+msgstr "port {} · needs a key"
+
+msgid "порт {} · моделей: {}"
+msgstr "port {} · models: {}"
+
+msgid "Цьому серверу потрібен ключ."
+msgstr "This server needs a key."
+
+msgid "Ключ не підійшов. Перевірте, чи скопійовано його повністю."
+msgstr "The key was not accepted. Check that you copied all of it."
+
+msgid "У {} немає моделей, придатних для підсумків."
+msgstr "{} has no models that can make summaries."
+
+msgid "{} не відповідає. Перевірте, чи його запущено."
+msgstr "{} does not answer. Check that it is running."
+
+msgid "{} не відповідає. Перевірте адресу та з’єднання з інтернетом."
+msgstr "{} does not answer. Check the address and your internet connection."
+
+msgid "За цією адресою немає сервера, сумісного з OpenAI. Перевірте адресу."
+msgstr "There is no OpenAI-compatible server at this address. Check it."
+
+msgid "Ключ задовгий: Windows не може його зберегти."
+msgstr "The key is too long for Windows to store."
+
+msgid "Windows не зберегла ключ (код {}). Сервер не під’єднано."
+msgstr "Windows did not store the key (code {}). The server is not connected."
+
+msgid "Windows не видалила ключ (код {}). Його можна видалити в Диспетчері облікових даних."
+msgstr "Windows did not delete the key (code {}). You can delete it in Credential Manager."
+
+msgid "{} готує підсумок…"
+msgstr "{} is making the summary…"
+
+msgid "Сервер для підсумків не під’єднано."
+msgstr "No server for summaries is connected."
+
+msgid "Текст не надіслано: потрібна ваша згода. Спробуйте ще раз."
+msgstr "The text was not sent: it needs your consent. Try again."
+
+msgid "Немає ключа для {}. Додайте його в налаштуваннях сервера."
+msgstr "There is no key for {}. Add it in the server settings."
+
+msgid "{} не приймає ключ. Перевірте його в налаштуваннях сервера."
+msgstr "{} does not accept the key. Check it in the server settings."
+
+msgid "{} не дозволяє цей запит. Перевірте права ключа або виберіть іншу модель."
+msgstr "{} does not allow this request. Check what the key may do or choose another model."
+
+msgid "{} не приймає запит: вичерпано ліміт або кошти. Перевірте свій рахунок чи спробуйте пізніше."
+msgstr "{} does not take the request: the limit or the credit is used up. Check your account or try later."
+
+msgid "У {} немає вибраної моделі. Виберіть іншу в налаштуваннях сервера."
+msgstr "{} does not have the chosen model. Choose another in the server settings."
+
+msgid "{} не відповідає. Перевірте, чи його запущено. Текст розмови цілий."
+msgstr "{} does not answer. Check that it is running. The text of the conversation is intact."
+
+msgid "{} не відповідає. Перевірте з’єднання з інтернетом. Текст розмови цілий."
+msgstr "{} does not answer. Check your internet connection. The text of the conversation is intact."
+
+msgid "{} зараз не працює. Спробуйте пізніше."
+msgstr "{} is not working right now. Try later."
+
+msgid "Відповідь обірвалася. Спробуйте ще раз."
+msgstr "The answer broke off. Try again."
+
+msgid "Модель відмовилася робити підсумок цієї розмови. Виберіть іншу модель."
+msgstr "The model declined to summarize this conversation. Choose another model."
+
+msgid "Розмова задовга для цієї моделі. Виберіть іншу модель."
+msgstr "The conversation is too long for this model. Choose another one."
+
+msgid "{} відповідає з іншої адреси. Перевірте адресу в налаштуваннях сервера."
+msgstr "{} answers from another address. Check the address in the server settings."
+
+msgid "{} не приймає запит (код {}). Виберіть іншу модель."
+msgstr "{} does not take the request (code {}). Choose another model."
+
+msgid "Модель відповіла не так, як треба. Спробуйте ще раз або виберіть іншу."
+msgstr "The model’s answer cannot be used. Try again or choose another model."
+
+msgid "Налаштування сервера змінилися. Спробуйте ще раз."
+msgstr "The server settings have changed. Try again."

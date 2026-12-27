@@ -139,6 +139,8 @@ pub fn list() -> (Vec<ModelInfo>, String) {
     let problems = lock(problems());
     let rows = models
         .iter()
+        // hidden, not gone: what is downloaded stays
+        .filter(|m| summary_model::BUILT_IN || !m.does(Task::Summaries))
         .map(|m| {
             let status = store().map_or(if m.built_in { Status::BuiltIn } else { Status::Missing { have: 0 } }, |s| s.status(m));
             let share = |done: u64| if m.disk_bytes == 0 { 0.0 } else { (done as f64 * 100.0 / m.disk_bytes as f64) as f32 };
@@ -321,9 +323,9 @@ mod tests {
         assert!(p.credits.iter().any(|c| c.contains("ihnatov-yuri")));
         let t = rows.iter().find(|r| r.id == "tinyasr").unwrap();
         assert_eq!((t.state, t.memory.as_str()), (ModelState::BuiltIn, "100 МБ, для записів від 400 МБ"));
-        let q = rows.iter().find(|r| r.id == "qwen3.5-4b").unwrap();
-        assert_eq!((q.records, q.memory.as_str(), q.size.as_str()), (false, "3,5 ГБ відеопам’яті", "2,6 ГБ"));
-        assert!(q.credits.iter().any(|c| c.contains("llama.cpp")));
+        let q = rows.iter().find(|r| r.id == "qwen3.5-4b");
+        assert_eq!(q.is_some(), summary_model::BUILT_IN);
+        assert!(q.is_none_or(|q| (q.records, q.memory.as_str(), q.size.as_str()) == (false, "3,5 ГБ відеопам’яті", "2,6 ГБ") && q.credits.iter().any(|c| c.contains("llama.cpp"))));
         assert!(!total.is_empty());
     }
 }

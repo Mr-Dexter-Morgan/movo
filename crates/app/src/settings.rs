@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
+use crate::summary_server::ServerSettings;
 use crate::text_edges::{TEXT_ENDS, TEXT_STARTS};
 
 pub const FILE: &str = "movo.json";
@@ -114,6 +115,8 @@ pub struct Settings {
     pub summary_model: String,
     /// The user's own model file (GGUF) for `gguf` of the catalog; empty: none.
     pub summary_file: String,
+    /// The server that makes summaries. No key is here.
+    pub summary_server: ServerSettings,
     /// The folder of records, models and kept dictations (`records::place`); empty: the usual places.
     pub data_dir: String,
     /// Data folders a finished move left behind: deleted at the next start, before anything is loaded from them.
@@ -178,6 +181,7 @@ impl Default for Settings {
             records_lang: String::new(),
             summary_model: String::new(),
             summary_file: String::new(),
+            summary_server: ServerSettings::default(),
             data_dir: String::new(),
             data_old: Vec::new(),
             keep_dictations: false,
@@ -342,6 +346,7 @@ impl Settings {
                 s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).then(|| s.to_string())
             }),
             summary_file: r.get("summary_file", d.summary_file, |v| v.as_str().map(str::to_string)),
+            summary_server: r.get("summary_server", d.summary_server, ServerSettings::parse),
             data_dir: r.get("data_dir", d.data_dir, |v| v.as_str().map(|s| s.trim().to_string())),
             data_old: r.get("data_old", d.data_old, |v| v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())),
             records_lang: r.get("records_lang", d.records_lang, |v| {
@@ -423,6 +428,9 @@ impl Settings {
         ];
         for (k, v) in known {
             m.insert(k.into(), v);
+        }
+        if !self.summary_server.untouched() || m.contains_key("summary_server") {
+            m.insert("summary_server".into(), self.summary_server.to_json());
         }
         serde_json::to_string_pretty(&Value::Object(m)).expect("a JSON map always serializes") + "\n"
     }
@@ -691,6 +699,18 @@ mod tests {
         assert_eq!(v["my_note"], json!({"a": 1}));
         assert_eq!(v["beam"], json!(6));
         assert!(out.starts_with("{\n  \"my_note\""), "unknown key stays where it was: {out}");
+    }
+
+    #[test]
+    fn the_server_is_kept_with_what_a_later_version_adds() {
+        let text = r#"{"summary_server": {"v": 2, "service": "claude", "models": {"claude": {"id": "м \"1\" \\"}}, "later": [1]}, "beam": 5}"#;
+        let (s, bad) = Settings::parse(text);
+        assert!(bad.is_empty() && s.summary_server.target().is_some_and(|t| t.model == "м \"1\" \\"), "{bad:?}");
+        let out: Value = serde_json::from_str(&s.to_json()).unwrap();
+        assert_eq!((&out["summary_server"]["later"], &out["summary_server"]["service"], &out["beam"]), (&json!([1]), &json!("claude"), &json!(5)));
+        assert!(!Settings::parse("{}").0.to_json().contains("summary_server"), "nothing connected, nothing written");
+        let (s, bad) = Settings::parse(r#"{"summary_server": "x", "beam": 5}"#);
+        assert_eq!((s.summary_server.untouched(), bad.len(), s.beam), (true, 1, 5));
     }
 
     #[test]

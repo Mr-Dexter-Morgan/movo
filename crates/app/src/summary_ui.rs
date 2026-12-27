@@ -3,17 +3,18 @@
 use records::{Record, State};
 use settings_window::{SummaryAction, SummaryChange, SummaryLine, SummaryPart, SummaryPoint, SummaryState, SummaryView};
 use summary::compare::{self, Choice};
-use summary::{Edit, Error, Part, Point, Step, Summary, Talk};
+use summary::{Edit, Error, Fault, Part, Point, Shown, Step, Summary, Talk};
 use texts::{tr, trf};
 
 use crate::records_ui::key;
 use crate::summaries::{self, Stage};
+use crate::{summary_model, summary_server};
 
 /// `stage`: where the summary asked for is; `model`: one that writes summaries is there.
 pub fn view(r: &Record, stage: Option<Stage>, model: bool) -> SummaryView {
     let talk = Talk::of(r);
     let there = r.meta.state == State::Done && !talk.lines.is_empty() && !records::is_waiting(r);
-    let mut v = SummaryView { key: key(r), state: SummaryState::Hidden, lines: vec![], kept: false, speakers: speakers(&talk), changes: vec![] };
+    let mut v = SummaryView { key: key(r), state: SummaryState::Hidden, lines: vec![], kept: false, by: String::new(), speakers: speakers(&talk), changes: vec![] };
     if !there {
         return v;
     }
@@ -27,8 +28,10 @@ pub fn view(r: &Record, stage: Option<Stage>, model: bool) -> SummaryView {
         Err(_) => None,
     };
     v.kept = old.is_some();
+    v.by = old.as_ref().map_or(String::new(), |s| s.by.clone());
     v.lines = old.as_ref().map_or(vec![], |s| lines(s, &talk));
     v.state = match stage {
+        Some(Stage::Failed(e @ Error::Server(_))) => SummaryState::ServerFailed(problem(&e)),
         Some(Stage::Failed(e)) => SummaryState::Failed(problem(&e)),
         Some(s @ (Stage::Waiting | Stage::Starting | Stage::Working(_) | Stage::NoRoomYet)) => {
             if let (None, Stage::Working(w)) = (&old, &s) {
@@ -53,6 +56,11 @@ pub fn view(r: &Record, stage: Option<Stage>, model: bool) -> SummaryView {
 
 fn working(s: &Stage) -> SummaryState {
     let state = |text: &str, percent| SummaryState::Working { text: text.into(), percent };
+    if !summary_model::BUILT_IN && matches!(s, Stage::Starting | Stage::Working(Shown { step: Step::Reading | Step::Writing, .. })) {
+        let name = summary_server::now().target().map_or(tr("Сервер").into(), |t| t.name);
+        let percent = if let Stage::Working(w) = s { w.percent } else { None };
+        return state(&trf("{} готує підсумок…", &[&name]), percent);
+    }
     match s {
         Stage::Working(s) => {
             let text = match s.step {
@@ -79,8 +87,30 @@ fn speakers(talk: &Talk) -> Vec<(String, String)> {
     out
 }
 
+/// Why the server made none. Only words of ours: a server's own could hold anything.
+pub(crate) fn fault(f: Fault, name: &str, local: bool) -> String {
+    match f {
+        Fault::NotConnected => tr("Сервер для підсумків не під’єднано.").into(),
+        Fault::NoConsent => tr("Текст не надіслано: потрібна ваша згода. Спробуйте ще раз.").into(),
+        Fault::NoKey => trf("Немає ключа для {}. Додайте його в налаштуваннях сервера.", &[&name]),
+        Fault::BadKey => trf("{} не приймає ключ. Перевірте його в налаштуваннях сервера.", &[&name]),
+        Fault::Denied => trf("{} не дозволяє цей запит. Перевірте права ключа або виберіть іншу модель.", &[&name]),
+        Fault::Limit => trf("{} не приймає запит: вичерпано ліміт або кошти. Перевірте свій рахунок чи спробуйте пізніше.", &[&name]),
+        Fault::NoModel => trf("У {} немає вибраної моделі. Виберіть іншу в налаштуваннях сервера.", &[&name]),
+        Fault::Offline if local => trf("{} не відповідає. Перевірте, чи його запущено. Текст розмови цілий.", &[&name]),
+        Fault::Offline => trf("{} не відповідає. Перевірте з’єднання з інтернетом. Текст розмови цілий.", &[&name]),
+        Fault::Down => trf("{} зараз не працює. Спробуйте пізніше.", &[&name]),
+        Fault::Cut => tr("Відповідь обірвалася. Спробуйте ще раз.").into(),
+        Fault::Declined => tr("Модель відмовилася робити підсумок цієї розмови. Виберіть іншу модель.").into(),
+        Fault::TooLong => tr("Розмова задовга для цієї моделі. Виберіть іншу модель.").into(),
+        Fault::Moved => trf("{} відповідає з іншої адреси. Перевірте адресу в налаштуваннях сервера.", &[&name]),
+        Fault::Refused(code) => trf("{} не приймає запит (код {}). Виберіть іншу модель.", &[&name, &code]),
+        Fault::Unreadable => tr("Модель відповіла не так, як треба. Спробуйте ще раз або виберіть іншу.").into(),
+    }
+}
+
 /// Why there is no summary and what can be done.
-fn problem(e: &Error) -> String {
+pub(crate) fn problem(e: &Error) -> String {
     let gb = |mb: u64| {
         let s = format!("{:.1}", mb as f64 / 1024.0);
         if texts::current() == texts::Lang::Uk { s.replace('.', ",") } else { s }
@@ -90,6 +120,13 @@ fn problem(e: &Error) -> String {
             trf("Замало вільної відеопам’яті: потрібно {} ГБ, вільно {} ГБ. Закрийте гру чи іншу важку програму.", &[&gb(*needed_mb), &gb(*free)])
         }
         Error::NoRoom { needed_mb, free_mb: None } => trf("Для підсумків потрібна відеокарта, у якої вільно {} ГБ пам’яті.", &[&gb(*needed_mb)]),
+        Error::Server(f) => {
+            let t = summary_server::now().target();
+            if (*f, t.is_some()) == (Fault::NotConnected, true) {
+                return tr("Налаштування сервера змінилися. Спробуйте ще раз.").into();
+            }
+            fault(*f, t.as_ref().map_or(tr("Сервер"), |t| &t.name), t.as_ref().is_some_and(|t| t.address.local()))
+        }
         _ => tr("Підсумок не вдався. Текст розмови цілий, спробуйте ще раз.").into(),
     }
 }
@@ -194,7 +231,6 @@ pub fn change(r: &Record, action: SummaryAction) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use summary::{Point, Shown};
 
     fn record(name: &str, state: State) -> (std::path::PathBuf, Record) {
         let d = std::env::temp_dir().join(format!("movo-summary-ui-{name}-{}", std::process::id()));

@@ -1,7 +1,7 @@
 """Walks through the built program as a person does: the window's buttons pressed, names typed, the player heard, an
 agent's commands given, calls noticed and recorded. What each step must do is read from the files and the sound.
 
-python -X utf8 tools/check_live.py [--app dist/movo-<version>] [--only records|broken|calls|summary|auto|data|stop|download|emoji]
+python -X utf8 tools/check_live.py [--app dist/movo-<version>] [--only records|broken|calls|summary|model|auto|data|stop|download|emoji]
   [--shots <folder>] [--models <store folder>] [--aloud]
 
 Start it on a desktop nobody sees (desktop-tools' run_hidden.ps1; run_checks.py does): the window is driven by posted
@@ -19,8 +19,11 @@ calls: `fake_call` takes the microphone and plays: alone on the microphone it is
   the call too. The real microphone is open meanwhile: what it heard is never printed and goes with the folder. A
   Movo running on this PC offers these calls as well. SKIP when another program is in a call.
 
-summary (only with --models, a store holding the downloaded model qwen3.5-4b; the video card is used for about a minute):
-  the summary of an invented talk is asked on its page, stopped, asked again and kept beside the record with its points
+summary: a stand-in server on 127.0.0.1 is connected in the settings; nothing goes to it before «Надіслати» in the question,
+  names are hidden, «Скасувати» ends the request, asked again there is no question and the summary is kept beside the record
+  with its points at lines of the text and the server that made it; a server that is gone is told on the page.
+model (the same, and auto and download, only while the program shows the models for summaries: BUILT_IN below; with --models,
+  a store holding the downloaded model qwen3.5-4b; the video card is used for about a minute): the summary of an invented talk is asked on its page, stopped, asked again and kept beside the record with its points
   at lines of the text; the program killed leaves no model running; the real model file is only linked.
 
 data: records, models and dictations moved from Система to a folder chosen in the system's dialog, Movo restarted by itself,
@@ -49,8 +52,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import wave
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -92,6 +97,8 @@ ACCESS, WORK_READ_NAME = (898, 81), (858, 192)
 ADD_SWAP = (884, 25)
 OFFER_YES = (262, 75)
 SUMMARY_TAB, MAKE_SUMMARY, STOP_SUMMARY = (532, 170), (697, 412), (890, 220)
+# «Надіслати» in the question before a text goes to a server
+SEND = (680, 377)
 MODELS_PAGE, QWEN, DOWNLOAD, CANCEL, DELETE_MODEL = (70, 427), (290, 181), (483, 337), (474, 363), (472, 363)
 
 
@@ -104,6 +111,8 @@ TEXT_PAGE, TO_MODEL = (70, 225), (870, 91)
 DOWNLOAD_EMOJI = DELETE_EMOJI = (472, 283)
 
 MODELS: Path | None = None
+# summary_model::BUILT_IN of the program
+BUILT_IN = False
 
 
 class Movo:
@@ -472,18 +481,107 @@ def servers(m: Movo) -> int:
     return len(out.split())
 
 
+class Answers(ThreadingHTTPServer):
+    """A server that writes one summary for whatever is asked, `slow` seconds later; `asked` keeps the questions."""
+
+    def __init__(self):
+        self.asked, self.slow, self.left = [], 0.0, 0
+        text = json.dumps({"about": "Випуск у четвер", "decisions": [{"text": "Віддати збірку в четвер", "who": "", "due": "", "lines": [2]}],
+                           "tasks": [{"text": "Написати тексти", "who": "Мовець 2", "due": "до середи", "lines": [4]},
+                                     {"text": "Зробити знімки", "who": "Мовець 1", "due": "завтра", "lines": [5]}], "questions": []}, ensure_ascii=False)
+        said = {"choices": [{"message": {"content": text}, "finish_reason": "stop"}]}
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                self.server.asked.append(self.rfile.read(int(self.headers["Content-Length"])).decode("utf-8"))
+                end = time.time() + self.server.slow
+                self.connection.settimeout(0.1)
+                while time.time() < end:
+                    try:
+                        if not self.connection.recv(1):
+                            self.server.left += 1
+                            return
+                    except TimeoutError:
+                        pass
+                body = json.dumps(said).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        super().__init__(("127.0.0.1", 0), H)
+        self.daemon_threads = True
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+
+def talk(m: Movo) -> Path:
+    """An invented conversation among the records; one of its two people has a name."""
+    rec = m.records / "2026-12-19_10-00-00"
+    rec.mkdir()
+    (rec / "record.md").write_text(TALK, encoding="utf-8", newline="\n")
+    meta = {"version": 1, "started": "2026-12-19T08:00:00Z", "app": "Zoom", "source": "process", "duration_s": 40, "state": "done",
+            "speakers": 2, "names": {"speaker:2": "Олена"}}
+    (rec / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    return rec
+
+
 def summary(m: Movo, _tmp: Path):
+    made = talk(m) / "summary.json"
+    server = Answers()
+    try:
+        # a program that is not known: the text may go further, so it is asked about
+        connected = {"service": "own", "address": f"http://127.0.0.1:{server.server_port}/v1", "models": {"own": {"id": "stand-in"}}}
+        m.write("movo.json", {**read(m.home / "movo.json"), "summary_server": connected})
+        server.slow = 60
+        m.start()
+        m.open()
+        m.click(FIRST_RECORD, SUMMARY_TAB, MAKE_SUMMARY)
+        time.sleep(1.5)
+        if m.shots and (shot := m.picture()):
+            m.keep(shot, "summary-question")
+        m.check(not server.asked, "«Зробити підсумок» asks first and sends nothing")
+        m.click(SEND)
+        m.check(until(lambda: server.asked, 10), "«Надіслати» sends the text")
+        m.check("четвер" in server.asked[0] and "Олена" not in server.asked[0], "the talk is in it, the name is not")
+        m.click(STOP_SUMMARY)
+        m.check(until(lambda: server.left, 10) and not made.exists(), "«Скасувати» ends the request")
+        server.slow = 0
+        m.click(MAKE_SUMMARY)
+        m.check(until(made.is_file, 20) and len(server.asked) == 2, "asked again, it is made without a question, by one request")
+        s = read(made)
+        m.check([p["at"] for p in s["decisions"] + s["tasks"]] == [[6], [20], [26]], "each point leads to its line of the text")
+        m.check(s.get("by") and "speaker:2" in json.dumps(s["tasks"]), f"the server is named, the person is the record's again: {s.get('by')}")
+        time.sleep(1)
+        if m.shots and (shot := m.picture()):
+            m.keep(shot, "summary")
+        old = made.read_bytes()
+        m.quit()
+        m.check(made.read_bytes() == old and read(m.home / "movo.json")["summary_server"]["consent"], "it stays after the program ends, and so does the consent")
+        made.unlink()
+        server.shutdown()
+        server.server_close()
+        m.start()
+        m.open()
+        m.click(FIRST_RECORD, SUMMARY_TAB, MAKE_SUMMARY)
+        time.sleep(4)
+        m.check(not made.exists(), "a server that is gone makes nothing")
+        if m.shots and (shot := m.picture()):
+            m.keep(shot, "summary-server-gone")
+    finally:
+        m.quit()
+        server.server_close()
+
+
+def model(m: Movo, _tmp: Path):
     link = m.home / "models" / "qwen3.5-4b"
     link.parent.mkdir(exist_ok=True)
     subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(MODELS / link.name)], check=True, capture_output=True)
     try:
-        rec = m.records / "2026-12-19_10-00-00"
-        rec.mkdir()
-        (rec / "record.md").write_text(TALK, encoding="utf-8", newline="\n")
-        meta = {"version": 1, "started": "2026-12-19T08:00:00Z", "app": "Zoom", "source": "process", "duration_s": 40, "state": "done",
-                "speakers": 2, "names": {"speaker:2": "Олена"}}
-        (rec / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
-        made = rec / "summary.json"
+        made = talk(m) / "summary.json"
         m.start()
         m.open()
         m.click(FIRST_RECORD, SUMMARY_TAB, MAKE_SUMMARY)
@@ -824,7 +922,7 @@ def emoji(m: Movo, _tmp: Path):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--app", type=Path, default=ROOT / "dist" / f"movo-{VERSION}")
-    p.add_argument("--only", choices=["records", "calls", "broken", "summary", "auto", "data", "stop", "download", "emoji"])
+    p.add_argument("--only", choices=["records", "calls", "broken", "summary", "model", "auto", "data", "stop", "download", "emoji"])
     p.add_argument("--skip", choices=["calls"])
     p.add_argument("--models", type=Path)
     p.add_argument("--shots", type=Path)
@@ -843,12 +941,15 @@ def main():
         os.environ["MOVO_PLAY_TO"] = SILENT
     outputs = subprocess.run([str(EXAMPLES / "hear.exe"), "--outputs"], capture_output=True, text=True, encoding="utf-8", timeout=20).stdout
     sound = a.aloud or SILENT in outputs
-    for name, part in (("records", records), ("broken", broken), ("calls", calls), ("summary", summary), ("auto", auto), ("data", data), ("stop", data_stop), ("download", download), ("emoji", emoji)):
+    for name, part in (("records", records), ("broken", broken), ("calls", calls), ("summary", summary), ("model", model), ("auto", auto), ("data", data), ("stop", data_stop), ("download", download), ("emoji", emoji)):
         if name in ("download", "emoji") and a.only != name:
             continue
         if name == a.skip:
             print(f"SKIP {name}: left out (--skip)", flush=True)
-        elif name in ("summary", "auto") and not MODELS:
+        elif name in ("model", "auto", "download") and not BUILT_IN:
+            if a.only == name:
+                print(f"SKIP {name}: the program hides the models for summaries")
+        elif name in ("model", "auto") and not MODELS:
             if a.only in (None, name):
                 print(f"SKIP {name}: no --models")
         elif a.only in (None, name):

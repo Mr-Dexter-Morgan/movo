@@ -17,6 +17,8 @@ pub enum SummaryState {
     NoModel,
     Working { text: String, percent: Option<u8> },
     Failed(String),
+    /// the server did not do it: its settings are offered too
+    ServerFailed(String),
     /// `same`: just made again, and it says what the one before said
     Ready { outdated: bool, same: bool },
     /// made again: the user chooses between it and the one before (`SummaryView::changes`)
@@ -84,6 +86,8 @@ pub struct SummaryView {
     pub lines: Vec<SummaryLine>,
     /// the lines are the kept summary: they can be corrected, copied, made again
     pub kept: bool,
+    /// the server that made it; "": a model on this PC
+    pub by: String,
     /// who may be given a task: (key, name)
     pub speakers: Vec<(String, String)>,
     pub changes: Vec<SummaryChange>,
@@ -123,7 +127,7 @@ pub fn summary(view: SummaryView) {
             SummaryState::None => (1, "", None, false, false),
             SummaryState::NoModel => (2, "", None, false, false),
             SummaryState::Working { text, percent } => (3, text.as_str(), *percent, false, false),
-            SummaryState::Failed(why) => (4, why.as_str(), None, false, false),
+            SummaryState::Failed(why) | SummaryState::ServerFailed(why) => (4, why.as_str(), None, false, false),
             SummaryState::Ready { outdated, same } => (5, "", None, *outdated && !*same, *same),
             SummaryState::Choose => (6, "", None, false, false),
         };
@@ -141,6 +145,8 @@ pub fn summary(view: SummaryView) {
         let names: Vec<slint::SharedString> = std::iter::once(tr("Нікому").into()).chain(o.summary.speakers.iter().map(|s| s.1.as_str().into())).collect();
         g.set_speakers(ModelRc::new(VecModel::from(names)));
         g.set_kept(view.kept);
+        g.set_of_server(matches!(view.state, SummaryState::ServerFailed(_)));
+        g.set_by(view.by.as_str().into());
         g.set_status(status.into());
         g.set_percent(percent.map_or(-1.0, f32::from));
         g.set_outdated(outdated);

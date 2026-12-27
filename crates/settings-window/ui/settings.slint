@@ -14,8 +14,9 @@ import { Unsure, WordQuestion, UnsureStrip, UnsureWord, MarkedText } from "unsur
 import { RecordSettings } from "record-settings.slint";
 import { Summary, SummaryRow, SummaryChangeRow, SummaryTabs, SummaryPane } from "summary.slint";
 import { SummaryRules } from "summary-rules.slint";
+import { SummaryServer, FoundServer, ServerPane, AskDialog } from "summary-server.slint";
 import { DataFolder, DataFolderRow, DataFolderDialog } from "data-folder.slint";
-export { RecordLine, WordPiece, TrackPart, CompareRow, People, Agents, AgentRule, AgentRecord, Dictations, DictationRow, Swaps, SwapRow, Unsure, WordQuestion, Summary, SummaryRow, SummaryChangeRow, SummaryRules, DataFolder }
+export { RecordLine, WordPiece, TrackPart, CompareRow, People, Agents, AgentRule, AgentRecord, Dictations, DictationRow, Swaps, SwapRow, Unsure, WordQuestion, Summary, SummaryRow, SummaryChangeRow, SummaryRules, SummaryServer, FoundServer, DataFolder }
 export { WhatsNewWindow, WhatsNewVersion } from "whatsnew.slint";
 
 // a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed, 4 stopped, 5 waiting for its
@@ -139,6 +140,8 @@ component RecordItem inherits Rectangle {
 // a model in the list on the left of Моделі: its name and where it stands
 component ModelItem inherits Rectangle {
     in property <ModelRow> item;
+    // where it stands, when it is no model
+    in property <string> note;
     in property <bool> selected;
     // it writes records' text now
     in property <bool> for-records;
@@ -166,7 +169,7 @@ component ModelItem inherits Rectangle {
             overflow: elide;
         }
         Text {
-            text: (root.item.state == 0 ? @tr("Вбудована")
+            text: root.note != "" ? root.note : (root.item.state == 0 ? @tr("Вбудована")
                 : root.item.state == 2 ? @tr("Завантажується, {}%", "\{Math.round(root.item.percent)}")
                 : root.item.state == 3 ? @tr("Завантажена")
                 : root.item.state == 4 ? @tr("Пошкоджена")
@@ -999,9 +1002,9 @@ export component SettingsWindow inherits Window {
     out property <bool> summing: Summary.open && Summary.state > 0 && !root.comparing;
     // the line a point of the summary led to (-1 none)
     in-out property <int> record-mark: -1;
-    // «Моделі», at the first one that writes summaries
+    // «Моделі», at the server for summaries or the first model that writes them
     public function summary-models() {
-        root.model-open = root.summary-model-first;
+        root.model-open = SummaryServer.used ? "server" : root.summary-model-first;
         root.page = 7;
     }
     in property <string> summary-model-first;
@@ -1265,6 +1268,10 @@ export component SettingsWindow inherits Window {
     // Esc closes the recording settings or steps back from a record's page (a field being edited, or the delete question,
     // takes it first)
     public function go-back() -> bool {
+        if SummaryServer.asking {
+            SummaryServer.asking = false;
+            return true;
+        }
         if root.records-settings {
             root.records-settings = false;
             return true;
@@ -1312,6 +1319,14 @@ export component SettingsWindow inherits Window {
         if root.records-settings {
             root.drop = "";
             record-settings.focus();
+        } else {
+            keys.focus();
+        }
+    }
+    property <bool> server-asking: SummaryServer.asking;
+    changed server-asking => {
+        if root.server-asking {
+            ask.focus();
         } else {
             keys.focus();
         }
@@ -2789,6 +2804,12 @@ export component SettingsWindow inherits Window {
                                                 for-summaries: root.summary-model == m.id && m.state == 3;
                                                 clicked => { root.model-open = m.id; }
                                             }
+                                            if SummaryServer.used: ModelItem {
+                                                item: { name: @tr("Сервер для підсумків") };
+                                                note: SummaryServer.connected ? @tr("{} · для підсумків", SummaryServer.name) : @tr("Не під’єднано");
+                                                selected: root.model-open == "server";
+                                                clicked => { root.model-open = "server"; }
+                                            }
                                         }
                                     }
                                 }
@@ -2800,6 +2821,7 @@ export component SettingsWindow inherits Window {
                                         VerticalLayout {
                                             width: model-details.visible-width;
                                             alignment: start;
+                                            if SummaryServer.used && root.model-open == "server": ServerPane { open: root.page == 7; }
                                             for m in root.models: VerticalLayout {
                                                 if root.model-open == m.id: VerticalLayout {
                                                     padding: 16px;
@@ -3062,6 +3084,12 @@ export component SettingsWindow inherits Window {
             }
         }
         DataFolderDialog {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+        }
+        ask := AskDialog {
             x: 0;
             y: 0;
             width: root.width;

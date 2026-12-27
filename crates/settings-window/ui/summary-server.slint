@@ -1,0 +1,431 @@
+// «Сервер для підсумків» in Моделі: which service or own server makes summaries, and the question before a text goes
+// there. The values and the answers go through the global `SummaryServer`, filled by
+// crates/settings-window/src/summary_server.rs.
+
+import { Palette, LineEdit } from "std-widgets.slint";
+import { Btn, Choice, Toggle } from "controls.slint";
+import { Dialog } from "dialog.slint";
+
+export struct FoundServer {
+    name: string,
+    note: string,
+}
+
+export global SummaryServer {
+    // summaries are made by a server: the built-in models for them are not shown
+    in property <bool> used;
+    // the tabs: OpenAI, Google, OpenRouter, Claude, the user's own server
+    in-out property <int> tab;
+    // a server is connected: its tab is the only one to go to
+    in property <bool> connected;
+    // as the user knows it
+    in property <string> name;
+    in property <bool> has-key;
+    in property <[string]> models;
+    in-out property <int> model: -1;
+    // the text stays on this PC; it may be sent on to a cloud
+    in property <bool> local;
+    in-out property <bool> hide-names: true;
+    // 0 nothing, 1 the server is being asked, 2 servers on this PC are looked for
+    in property <int> busy;
+    in property <string> said;
+    in property <bool> wrong;
+    in property <[FoundServer]> found;
+    // the ports were asked at least once
+    in property <bool> searched;
+    in-out property <bool> find: true;
+    in-out property <string> ports;
+    // what is typed: the place in `found`, its length: another address
+    in-out property <int> picked;
+    in-out property <string> address;
+    in-out property <string> key;
+    // the form shows though a server is connected: another key or address
+    in-out property <bool> editing;
+    // the question before the first text goes: 0 none, 1 shown; the names go too; it may send the text on
+    in-out property <bool> asking;
+    in property <string> ask-name;
+    in property <bool> ask-names;
+    in property <bool> ask-passes;
+    // the page is on the screen, with this tab; the form is open
+    callback shown(bool, int, bool);
+    callback check();
+    callback disconnect();
+    callback model-chosen(int);
+    callback names-toggled(bool);
+    callback find-now();
+    callback find-toggled(bool);
+    callback ports-typed(string);
+    callback usual-ports();
+    callback agree();
+    public function edit() {
+        self.key = "";
+        self.editing = true;
+    }
+}
+
+component Label inherits VerticalLayout {
+    in property <string> text;
+    in property <string> note;
+    width: 180px;
+    alignment: center;
+    spacing: 2px;
+    Text {
+        text: root.text;
+        wrap: word-wrap;
+    }
+    if root.note != "": Text {
+        text: root.note;
+        font-size: 12px;
+        wrap: word-wrap;
+        color: Palette.foreground.with-alpha(0.65);
+    }
+}
+
+component Field inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> note;
+    min-height: 40px;
+    spacing: 12px;
+    Label {
+        text: root.label;
+        note: root.note;
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        HorizontalLayout {
+            spacing: 8px;
+            @children
+        }
+    }
+}
+
+component Found inherits Rectangle {
+    in property <string> name;
+    in property <string> note;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 36px;
+    border-radius: 6px;
+    background: root.on ? Palette.foreground.with-alpha(0.08) : touch.has-hover ? Palette.foreground.with-alpha(0.04) : transparent;
+    animate background { duration: 120ms; }
+    accessible-role: radio-button;
+    accessible-label: root.name + ", " + root.note;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                border-width: root.on ? 4px : 1px;
+                border-color: root.on ? Palette.accent-background : Palette.foreground.with-alpha(0.5);
+                animate border-width, border-color { duration: 120ms; }
+            }
+        }
+        Text {
+            text: root.name;
+            horizontal-stretch: 1;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.note;
+            font-size: 12px;
+            vertical-alignment: center;
+            color: Palette.foreground.with-alpha(0.65);
+        }
+    }
+}
+
+component KeyField inherits LineEdit {
+    input-type: password;
+    enabled: SummaryServer.busy != 1;
+    placeholder-text: @tr("Вставте ключ");
+    text <=> SummaryServer.key;
+    accepted => { SummaryServer.check(); }
+}
+
+component NamesField inherits Field {
+    label: @tr("Приховувати імена");
+    note: @tr("Сервер бачитиме «Мовець 1» замість імені");
+    Rectangle { horizontal-stretch: 1; }
+    Toggle {
+        checked <=> SummaryServer.hide-names;
+        toggled => { SummaryServer.names-toggled(self.checked); }
+    }
+}
+
+// the user's own server: those found on this PC, or an address
+component OwnForm inherits VerticalLayout {
+    property <bool> other: SummaryServer.picked >= SummaryServer.found.length;
+    property <bool> free: SummaryServer.busy != 1;
+    spacing: 4px;
+    HorizontalLayout {
+        Text {
+            text: @tr("На цьому комп’ютері");
+            font-weight: 600;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+        Btn {
+            small: true;
+            text: SummaryServer.searched ? @tr("Шукати ще раз") : @tr("Шукати");
+            enabled: SummaryServer.busy == 0;
+            clicked => { SummaryServer.find-now(); }
+        }
+    }
+    if SummaryServer.busy == 2 || (SummaryServer.searched && SummaryServer.found.length == 0): Text {
+        text: SummaryServer.busy == 2 ? @tr("Шукаю сервери на цьому комп’ютері…")
+            : @tr("Серверів не знайдено. Запустіть LM Studio, Ollama чи інший сервер і пошукайте ще раз.");
+        wrap: word-wrap;
+        color: Palette.foreground.with-alpha(0.75);
+        accessible-role: text;
+    }
+    for f[i] in SummaryServer.found: Found {
+        name: f.name;
+        note: f.note;
+        enabled: root.free;
+        on: SummaryServer.picked == i;
+        clicked => { SummaryServer.picked = i; }
+    }
+    Found {
+        name: @tr("Інша адреса");
+        note: @tr("в мережі або в інтернеті");
+        enabled: root.free;
+        on: root.other;
+        clicked => { SummaryServer.picked = SummaryServer.found.length; }
+    }
+    // unfolds under «Інша адреса»
+    Rectangle {
+        height: root.other ? fields.preferred-height : 0;
+        opacity: root.other ? 1 : 0;
+        visible: self.height > 0;
+        clip: true;
+        animate height, opacity { duration: 180ms; easing: ease-out; }
+        fields := VerticalLayout {
+            y: 0;
+            height: self.preferred-height;
+            Field {
+                label: @tr("Адреса");
+                LineEdit {
+                    enabled: root.free;
+                    placeholder-text: "https://";
+                    text <=> SummaryServer.address;
+                    accepted => { SummaryServer.check(); }
+                }
+            }
+        }
+    }
+    Field {
+        label: @tr("Ключ, якщо потрібен");
+        KeyField { }
+    }
+    Field {
+        label: @tr("Шукати автоматично");
+        note: @tr("Коли відкрито цю сторінку");
+        Rectangle { horizontal-stretch: 1; }
+        Toggle {
+            checked <=> SummaryServer.find;
+            toggled => { SummaryServer.find-toggled(self.checked); }
+        }
+    }
+    Field {
+        label: @tr("На яких портах");
+        ports := LineEdit {
+            text <=> SummaryServer.ports;
+            accepted(t) => { SummaryServer.ports-typed(t); }
+            changed has-focus => {
+                if !self.has-focus {
+                    SummaryServer.ports-typed(self.text);
+                }
+            }
+        }
+        Btn {
+            text: @tr("Стандартні");
+            clicked => { SummaryServer.usual-ports(); }
+        }
+    }
+}
+
+export component ServerPane inherits VerticalLayout {
+    // the page is on the screen
+    in property <bool> open;
+    property <int> tab: SummaryServer.tab;
+    property <bool> own: root.tab == 4;
+    property <bool> ready: SummaryServer.connected && !SummaryServer.editing;
+    changed open => { self.told(); }
+    changed tab => { self.told(); }
+    changed ready => { self.told(); }
+    init => { self.told(); }
+    function told() { SummaryServer.shown(root.open, root.tab, !root.ready); }
+    padding: 16px;
+    spacing: 10px;
+    Text {
+        text: @tr("Сервер для підсумків");
+        font-size: 15px;
+        font-weight: 600;
+    }
+    Text {
+        text: root.own && root.ready && SummaryServer.local ? @tr("Текст розмови отримає лише вибраний сервер на вашому комп’ютері.")
+            : root.own ? @tr("Текст розмови отримає вибраний сервер. Якщо він передає запити хмарним сервісам, текст піде й туди. Звук лишається на комп’ютері.")
+            : @tr("Підсумки робитиме модель вибраного сервісу. Їй надсилається текст розмови, звук лишається на комп’ютері.");
+        wrap: word-wrap;
+        color: Palette.foreground.with-alpha(0.85);
+    }
+    HorizontalLayout {
+        alignment: start;
+        for t[i] in ["OpenAI", "Google", "OpenRouter", "Claude", @tr("Свій сервер")]: Btn {
+            small: true;
+            joined: i == 0 ? 1 : i == 4 ? 2 : 3;
+            text: t;
+            primary: root.tab == i;
+            enabled: root.tab == i || (!SummaryServer.connected && SummaryServer.busy != 1);
+            clicked => {
+                if SummaryServer.tab != i {
+                    SummaryServer.key = "";
+                    SummaryServer.tab = i;
+                }
+            }
+        }
+    }
+    if root.ready: VerticalLayout {
+        if root.own: Field {
+            label: @tr("Сервер");
+            Text {
+                text: SummaryServer.name;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Btn {
+                text: @tr("Змінити");
+                clicked => { SummaryServer.edit(); }
+            }
+        }
+        if !root.own || SummaryServer.has-key: Field {
+            label: @tr("Ключ API");
+            Text {
+                text: SummaryServer.has-key ? @tr("Збережено") : @tr("Немає");
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                color: Palette.foreground.with-alpha(0.75);
+            }
+            if !root.own: Btn {
+                text: SummaryServer.has-key ? @tr("Замінити") : @tr("Додати");
+                clicked => { SummaryServer.edit(); }
+            }
+        }
+        Field {
+            label: @tr("Модель");
+            Choice {
+                horizontal-stretch: 1;
+                model: SummaryServer.models;
+                current-index <=> SummaryServer.model;
+                selected => { SummaryServer.model-chosen(self.current-index); }
+            }
+        }
+        if !SummaryServer.local: NamesField { }
+    }
+    if !root.ready && !root.own: VerticalLayout {
+        Field {
+            label: @tr("Ключ API");
+            KeyField { }
+        }
+        NamesField { }
+    }
+    if !root.ready && root.own: OwnForm { }
+    // as tall as two lines: the buttons under it stay where they are
+    Text {
+        text: SummaryServer.busy == 1 ? @tr("Перевіряю…") : SummaryServer.said;
+        min-height: 36px;
+        wrap: word-wrap;
+        color: SummaryServer.wrong && SummaryServer.busy != 1 ? #d1495b : Palette.foreground.with-alpha(0.85);
+        accessible-role: text;
+        accessible-label: self.text;
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        if !root.ready: Btn {
+            primary: true;
+            text: root.own ? @tr("Під’єднати") : @tr("Перевірити й зберегти");
+            enabled: SummaryServer.busy != 1 && (root.own || SummaryServer.key != "") && !(root.own && SummaryServer.picked >= SummaryServer.found.length && SummaryServer.address == "");
+            clicked => { SummaryServer.check(); }
+        }
+        if SummaryServer.editing: Btn {
+            text: @tr("Скасувати");
+            clicked => {
+                SummaryServer.key = "";
+                SummaryServer.editing = false;
+            }
+        }
+        if root.ready: Btn {
+            text: @tr("Від’єднати");
+            clicked => { SummaryServer.disconnect(); }
+        }
+    }
+    Text {
+        text: root.own ? @tr("Підійде LM Studio, Ollama, llama.cpp або інший сервер, сумісний з OpenAI.")
+            : @tr("Ключ створюють у своєму акаунті сервісу. Підсумки оплачуються за його тарифом, тому задайте там ліміт витрат.");
+        font-size: 12px;
+        wrap: word-wrap;
+        color: Palette.foreground.with-alpha(0.65);
+    }
+}
+
+export component AskDialog inherits Dialog {
+    shown: SummaryServer.asking;
+    fit: true;
+    panel-width: 520px;
+    title: @tr("Надіслати текст цієї розмови?");
+    close => { SummaryServer.asking = false; }
+    VerticalLayout {
+        spacing: 10px;
+        Text {
+            text: SummaryServer.ask-passes
+                ? @tr("{} отримає весь текст розмови й може передати його хмарному сервісу. Звук лишається на комп’ютері. Надісланий текст відкликати не можна.", SummaryServer.ask-name)
+                : @tr("{} отримає весь текст розмови. Звук лишається на комп’ютері. Надісланий текст відкликати не можна.", SummaryServer.ask-name);
+            wrap: word-wrap;
+        }
+        Text {
+            text: SummaryServer.ask-names ? @tr("Імена учасників теж буде надіслано.")
+                : @tr("Імена учасників буде замінено на «Мовець 1», але імена, сказані вголос, лишаться в тексті.");
+            wrap: word-wrap;
+        }
+        Text {
+            text: @tr("Movo питає про це один раз для кожного сервера.");
+            font-size: 12px;
+            wrap: word-wrap;
+            color: Palette.foreground.with-alpha(0.65);
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            padding-top: 6px;
+            Btn {
+                text: @tr("Скасувати");
+                clicked => { SummaryServer.asking = false; }
+            }
+            Btn {
+                primary: true;
+                text: @tr("Надіслати");
+                clicked => {
+                    SummaryServer.asking = false;
+                    SummaryServer.agree();
+                }
+            }
+        }
+    }
+}

@@ -4,6 +4,7 @@
 import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
 import { Btn, Choice, IconBtn, Icons, MenuEntry, Toggle } from "controls.slint";
 import { ChooseBar, PickBtns } from "record-compare.slint";
+import { SummaryServer } from "summary-server.slint";
 
 export struct SummaryRow {
     // 0 a heading, 1 what it was about, 2 a point
@@ -42,6 +43,10 @@ export global Summary {
     in property <bool> kept;
     // what goes on, or why it failed
     in property <string> status;
+    // it failed at the server
+    in property <bool> of-server;
+    // the server that made it, "": a model on this PC
+    in property <string> by;
     // -1: not known
     in property <float> percent: -1;
     // the record's text changed after it was made
@@ -365,6 +370,8 @@ component SummaryNote inherits VerticalLayout {
     padding-left: 14px + root.gutter;
     padding-right: 14px + root.gutter;
     padding-top: 14px;
+    spacing: 6px;
+    if Summary.by != "": Dim { text: @tr("Підсумок зробив сервер {}.", Summary.by); }
     Dim { text: @tr("Підсумок міг щось пропустити чи переплутати. Натисніть пункт, щоб побачити його місце в розмові."); }
 }
 
@@ -528,6 +535,14 @@ export component SummaryPane inherits VerticalLayout {
                     accessible-role: text;
                     accessible-label: self.text;
                 }
+                if Summary.state == 4 && Summary.of-server: VerticalLayout {
+                    alignment: center;
+                    Btn {
+                        small: true;
+                        text: @tr("Налаштування сервера");
+                        clicked => { root.models(); }
+                    }
+                }
                 VerticalLayout {
                     alignment: center;
                     Btn {
@@ -554,8 +569,9 @@ export component SummaryPane inherits VerticalLayout {
     }
     if Summary.state == 2: Offer {
         vertical-stretch: 1;
-        text: @tr("Щоб робити підсумки, потрібна модель. Її завантажують один раз, вона працює на вашому комп’ютері.");
-        button: @tr("Вибрати модель");
+        text: SummaryServer.used ? @tr("Щоб робити підсумки, під’єднайте сервіс або свій сервер.")
+            : @tr("Щоб робити підсумки, потрібна модель. Її завантажують один раз, вона працює на вашому комп’ютері.");
+        button: SummaryServer.used ? @tr("Під’єднати") : @tr("Вибрати модель");
         clicked => { root.models(); }
     }
     if Summary.state == 6: SummaryChoose { vertical-stretch: 1; }

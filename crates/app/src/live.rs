@@ -20,7 +20,7 @@ use crate::recording::{PassEnd, Phase, Records};
 use crate::records_search::Search;
 use crate::records_ui;
 use crate::summaries::Summaries;
-use crate::{summary_model, summary_rules, summary_ui};
+use crate::{summary_model, summary_rules, summary_server, summary_ui};
 use crate::agents_ui;
 use crate::people_ui;
 use crate::models_ui;
@@ -35,7 +35,7 @@ use input::{LearnEvent, LearnLine};
 use pill::{Pill, PillHandle};
 use texts::{tr, trf};
 use settings_window::whatsnew::WhatsNew;
-use settings_window::{AgentsAction, Choice, DataAction, DataState, Form, Hooks, PeopleAction, PlaybackAction, RecordPhase, SummaryAction, SummaryRule, Update, WordAnswer};
+use settings_window::{AgentsAction, Choice, DataAction, DataState, Form, Hooks, PeopleAction, PlaybackAction, RecordPhase, ServerAction, SummaryAction, SummaryRule, Update, WordAnswer};
 
 enum Event {
     Input(Input, f64),
@@ -89,6 +89,9 @@ enum Event {
     /// the model chosen for summaries; a file of the user's own for them
     SummaryModel(String),
     SummaryFile(PathBuf),
+    /// asked about the server for summaries, and what came of it
+    Server(ServerAction),
+    ServerCame(Box<crate::server_ui::Came>),
     /// a summary began, ended or got further; a model came or went
     SummaryProgress,
     /// a file chosen to import
@@ -254,6 +257,9 @@ struct Live {
     recording: bool,
     records: Records,
     summaries: Summaries,
+    server: crate::server_ui::Panel,
+    /// a summary the user asked for and has not agreed yet to send: the record's folder, detailed or not
+    asked_for: Option<(PathBuf, bool)>,
     player: Player,
     /// who speaks in each record, for the agents' rules
     heard: std::cell::RefCell<agents_ui::Heard>,
@@ -417,6 +423,7 @@ pub fn run(exe: &Path, settings_path: &Path, updated: bool, moved: bool) -> Resu
     };
     models_ui::init(&dir);
     summary_model::set(&s.summary_model, &s.summary_file);
+    summary_server::set(&s.summary_server);
     texts::set(texts::from_setting(&s.ui_language));
     if !bad.is_empty() {
         win::warning_box(&bad.join("\n"));
@@ -662,7 +669,7 @@ fn control(
     let first = s.trigger.is_empty();
     set_remember(s.remember_dictations);
     let mut c = Controller::new(
-        Live { emoji: emoji_helper(&s), music: crate::music::Music::start(&dir), in_call: false, s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, summaries, player: Player::default(), heard: Default::default(), search, shown: None, query: String::new(), paste_log: dir.join(crate::paste_log::FILE), window_place: dir.join(WINDOW_PLACE) },
+        Live { emoji: emoji_helper(&s), music: crate::music::Music::start(&dir), in_call: false, s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, summaries, server: Default::default(), asked_for: None, player: Player::default(), heard: Default::default(), search, shown: None, query: String::new(), paste_log: dir.join(crate::paste_log::FILE), window_place: dir.join(WINDOW_PLACE) },
         rules,
     );
     c.swaps = replacements::dictation(dir_of(&c.parts.window_place));
@@ -729,6 +736,10 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
     let (same_seen, records_model) = (ask(Event::RecordSameSeen, &tx), ask(Event::RecordsModel, &tx));
     let (playback, summary, summary_file, summary_rule) = (tx.clone(), tx.clone(), tx.clone(), tx.clone());
     let summary_model = ask(Event::SummaryModel, &tx);
+    let server_tx = tx.clone();
+    let summary_server = Box::new(move |a| {
+        let _ = server_tx.send(Event::Server(a));
+    });
     let (check, notes, apply, data_tx) = (tx.clone(), tx.clone(), tx.clone(), tx.clone());
     let place = Some(c.parts.window_place.clone());
     let written = replacements::load(dir_of(&c.parts.window_place));
@@ -785,6 +796,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             summary_file: Box::new(move |file| {
                 let _ = summary_file.send(Event::SummaryFile(file));
             }),
+            summary_server,
             record_import: Box::new(move |file| {
                 let _ = import.send(Event::RecordImport(file));
             }),
@@ -844,6 +856,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             settings_window::update_state(env!("CARGO_PKG_VERSION"), &u);
         }
     });
+    show_server(c);
     refresh_records(c);
 }
 
@@ -875,13 +888,19 @@ fn summary_view(c: &Controller<Live>, r: &records::Record) -> settings_window::S
     summary_ui::view(r, c.parts.summaries.stage(&r.dir), writes_summaries(c))
 }
 
-/// A model for summaries is ready.
+/// There is something to write summaries with.
 fn writes_summaries(c: &Controller<Live>) -> bool {
+    if !summary_model::BUILT_IN {
+        return c.parts.s.summary_server.target().is_some();
+    }
     summary_model::pick(&Settings::models_store(dir_of(&c.parts.window_place))).is_some()
 }
 
 /// The summary of a record the rules want, when it has none.
 fn summary_by_itself(c: &Controller<Live>, r: &records::Record) {
+    if !summary_model::BUILT_IN {
+        return;
+    }
     let root = c.parts.records.root();
     if summary_rules::wants(root, r) && summary_rules::lacks(r) && writes_summaries(c) {
         c.parts.summaries.add_auto(r.dir.clone(), summary_rules::detailed(root));
@@ -1144,7 +1163,16 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
         Event::Summary(key, action) => {
             if let Some(r) = records_ui::find(&root, &key) {
                 match action {
-                    SummaryAction::Make(detailed) => c.parts.summaries.add(r.dir, detailed.unwrap_or_else(|| summary_rules::detailed(&root))),
+                    SummaryAction::Make(detailed) if summary_model::BUILT_IN => c.parts.summaries.add(r.dir, detailed.unwrap_or_else(|| summary_rules::detailed(&root))),
+                    SummaryAction::Make(detailed) => {
+                        let detailed = detailed.unwrap_or(false);
+                        if let Some(q) = crate::server_ui::question(&c.parts.s.summary_server) {
+                            c.parts.asked_for = Some((r.dir, detailed));
+                            pill::on_ui(move || settings_window::server_question(q));
+                            return;
+                        }
+                        c.parts.summaries.add(r.dir, detailed);
+                    }
                     SummaryAction::Stop => c.parts.summaries.stop(&r.dir),
                     SummaryAction::Copy => {
                         let Some(text) = summary_ui::text(&r) else { return };
@@ -1756,6 +1784,19 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 c.parts.s.records_model = id;
                 c.parts.records.settings_changed(&c.parts.s);
             }
+            Event::Server(a) => {
+                let agreed = matches!(a, ServerAction::Agree(_));
+                let did = c.parts.server.act(a, &mut c.parts.s.summary_server);
+                server_did(c, did, path, &tx);
+                if agreed && let Some((dir, detailed)) = c.parts.asked_for.take() && c.parts.s.summary_server.agreed() {
+                    c.parts.summaries.add(dir, detailed);
+                    refresh_summary(c);
+                }
+            }
+            Event::ServerCame(came) => {
+                let did = c.parts.server.came(*came, &mut c.parts.s.summary_server);
+                server_did(c, did, path, &tx);
+            }
             Event::SummaryModel(id) => {
                 save_one(path, |s| s.summary_model.clone_from(&id));
                 c.parts.s.summary_model = id;
@@ -1931,6 +1972,33 @@ fn open_folder(dir: &Path) {
     // SAFETY: plain call with strings that outlive it.
     unsafe {
         ShellExecuteW(None, w!("open"), &HSTRING::from(dir.as_os_str()), None, None, SW_SHOWNORMAL);
+    }
+}
+
+/// Does what an action on the page of the server for summaries led to, and shows it.
+fn server_did(c: &mut Controller<Live>, did: crate::server_ui::Did, path: &Path, tx: &Sender<Event>) {
+    let now = c.parts.s.summary_server.clone();
+    summary_server::set(&now);
+    if did.stop {
+        c.parts.summaries.stop_all();
+    }
+    if did.save {
+        save_one(path, |s| s.summary_server = now);
+        refresh_summary(c);
+    }
+    if let Some(job) = did.job {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Event::ServerCame(Box::new(job.run())));
+        });
+    }
+    show_server(c);
+}
+
+fn show_server(c: &Controller<Live>) {
+    if !summary_model::BUILT_IN {
+        let view = c.parts.server.view(&c.parts.s.summary_server);
+        pill::on_ui(move || settings_window::summary_server(view));
     }
 }
 

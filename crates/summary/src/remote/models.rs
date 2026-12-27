@@ -132,7 +132,7 @@ pub fn models(s: Service, address: &Address, key: Option<&Key>, stop: &AtomicBoo
 pub(super) fn list(s: Service, a: &Asker) -> Result<Models, Error> {
     let mut engine = Engine::Unknown;
     let listed = match s {
-        Service::OpenAi => chosen(rows(&a.get(a.address.at("/models"), s)?, "data")?, |id| talks(id)),
+        Service::OpenAi => chosen(rows(&a.get(a.address.at("/models"), s)?, "data")?, talks),
         Service::Google => google(a)?,
         Service::OpenRouter => {
             // the list is for everybody: only this tells whether the key is taken

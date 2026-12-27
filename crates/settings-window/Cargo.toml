@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# the look is read from the .slint files while the window is open: only for work on it, never in a copy for the user
+live = ["slint/live-preview"]
+
 [dependencies]
 texts = { path = "../texts" }
 window-place = { path = "../window-place" }

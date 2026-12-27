@@ -8,6 +8,9 @@ use catalog::store::{Status, Store};
 use catalog::{Model, Task};
 use summary::server::Setup;
 
+/// Summaries are made by models on this PC, chosen in Моделі, and by themselves by the rules. Off: only by the server the
+/// user connects; such models and those rules are nowhere to be seen, what is downloaded stays.
+pub const BUILT_IN: bool = false;
 /// The catalog's id of the user's own file.
 pub const OWN: &str = "gguf";
 

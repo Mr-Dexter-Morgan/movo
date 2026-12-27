@@ -26,7 +26,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use texts::swap::{Replacements, Swap};
-use settings_window::{DataAction, DataFolder, DataState, DataView, Dictations, Swaps, Unsure, Summary, SummaryAction, SummaryChange, SummaryLine, SummaryPart, SummaryPoint, SummaryRule, SummaryRules, SummaryRulesView, SummaryState, SummaryView, Agents, AgentsAction, AgentsView, Allowed, Contact, Contacts, Form, Hooks, People, PeopleAction};
+use settings_window::{DataAction, DataFolder, DataState, DataView, Dictations, Swaps, Unsure, Summary, SummaryAction, SummaryChange, SummaryLine, SummaryPart, SummaryPoint, SummaryRule, OWN_TAB, ServerAction, ServerBusy, ServerQuestion, ServerView, SummaryRules, SummaryRulesView, SummaryServer, SummaryState, SummaryView, Agents, AgentsAction, AgentsView, Allowed, Contact, Contacts, Form, Hooks, People, PeopleAction};
 
 use slint::platform::Key;
 use slint::{ComponentHandle, Model};
@@ -99,6 +99,7 @@ fn screen_states(dir: std::path::PathBuf, suffix: &'static str) {
             if name == "text" {
                 show_models(None);
             }
+            settings_window::summary_server(cloud_server());
             w(|ui| ui.set_page(page));
             if learning {
                 w(|ui| ui.invoke_learn());
@@ -189,7 +190,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (sum, playback, choose, people, form) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
-    let (rule, writer, dat, dictation) = (asked.clone(), asked.clone(), asked.clone(), asked.clone());
+    let (server, rule, writer, dat, dictation) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (words, swaps, agents, back, seen, chosen) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (m1, m2, m3, m4, t1, s1) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
@@ -229,6 +230,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         summary: Box::new(move |k, a| sum.borrow_mut().push(format!("summary {k} {a:?}"))),
         summary_rule: Box::new(move |r| rule.borrow_mut().push(format!("rule {r:?}"))),
         summary_model: Box::new(move |id| writer.borrow_mut().push(format!("summary model {id}"))),
+        summary_server: Box::new(move |a| server.borrow_mut().push(format!("server {a:?}"))),
         data: Box::new(move |a| dat.borrow_mut().push(format!("data {a:?}"))),
         record_delete_audio: Box::new(move |k| r9.borrow_mut().push(format!("delete audio {k}"))),
         model_download: Box::new(move |id| m1.borrow_mut().push(format!("download {id}"))),
@@ -271,6 +273,7 @@ fn quiet_hooks() -> Hooks {
         summary_rule: Box::new(|_| {}),
         summary_model: Box::new(|_| {}),
         summary_file: Box::new(|_| {}),
+        summary_server: Box::new(|_| {}),
         record_delete_audio: Box::new(|_| {}),
         update_check: Box::new(|| {}),
         update_notes: Box::new(|| {}),
@@ -486,7 +489,7 @@ fn summary_view(state: SummaryState, points: usize) -> SummaryView {
     ];
     let kept = matches!(state, SummaryState::Ready { .. } | SummaryState::Choose);
     let speakers = [("speaker:1", "Сергій", "James"), ("speaker:2", "Олена", "Emma")].map(|(k, uk, e)| (k.to_string(), if en { e } else { uk }.to_string()));
-    SummaryView { key: OPENED.into(), state, lines: lines.into_iter().take(points).collect(), kept, speakers: speakers.into(), changes: vec![] }
+    SummaryView { key: OPENED.into(), state, lines: lines.into_iter().take(points).collect(), kept, speakers: speakers.into(), changes: vec![], by: String::new() }
 }
 
 /// Made again: a point the same, one corrected by the user, one only new, one only old.
@@ -2202,9 +2205,118 @@ fn main() {
             }
             176 => {
                 shot("dictations-wide");
-                settings_window::close();
+                size(960.0, 600.0);
+                show_models(None);
+                settings_window::summary_server(ServerView { hide_names: true, ..Default::default() });
+                w(|ui| ui.set_page(0));
+                show_talk();
+                settings_window::summary(summary_view(SummaryState::NoModel, 0));
+                w(|ui| ui.global::<Summary>().set_open(true));
             }
             178 => {
+                shot("record-summary-no-server");
+                asked.borrow_mut().clear();
+                w(|ui| ui.invoke_summary_models());
+            }
+            180 => {
+                shot("models-server");
+                ok(w(|ui| ui.get_page() == 7 && ui.get_model_open() == "server") == Some(true), "«Під’єднати» leads to the server for summaries");
+                ok(asked.borrow().last() == Some(&page_of(0, true)), &format!("the page tells it is there: {:?}", asked.borrow()));
+                asked.borrow_mut().clear();
+                w(|ui| {
+                    let g = ui.global::<SummaryServer>();
+                    g.set_key("sk-Marker".into());
+                    g.invoke_check();
+                });
+                let said = asked.borrow().clone();
+                ok(said.len() == 1 && said[0].starts_with("server Check { tab: 0, place: Known") && !said[0].contains("Marker"), &format!("the key is given to the program and never printed: {said:?}"));
+                settings_window::summary_server(ServerView { said: texts::tr("Ключ не підійшов. Перевірте, чи скопійовано його повністю.").into(), wrong: true, hide_names: true, ..Default::default() });
+            }
+            182 => {
+                shot("models-server-refused");
+                ok(w(|ui| ui.global::<SummaryServer>().get_key() == "sk-Marker") == Some(true), "a key that did not work stays to be corrected");
+                settings_window::summary_server(cloud_server());
+            }
+            184 => {
+                shot("models-server-service");
+                ok(w(|ui| ui.global::<SummaryServer>().get_key().is_empty()) == Some(true), "a key that is saved leaves the window");
+                asked.borrow_mut().clear();
+                w(|ui| {
+                    let g = ui.global::<SummaryServer>();
+                    g.invoke_model_chosen(1);
+                    g.invoke_names_toggled(false);
+                    g.invoke_disconnect();
+                });
+                let want = [ServerAction::Model(1), ServerAction::HideNames(false), ServerAction::Disconnect].map(|a| format!("server {a:?}"));
+                ok(*asked.borrow() == want, &format!("the model, the names and «Від’єднати» are asked for: {:?}", asked.borrow()));
+                w(|ui| ui.global::<SummaryServer>().invoke_edit());
+            }
+            186 => {
+                shot("models-server-replace-key");
+                asked.borrow_mut().clear();
+                settings_window::summary_server(ServerView { hide_names: true, busy: ServerBusy::Finding, find: true, ports: PORTS.into(), ..Default::default() });
+                w(|ui| ui.global::<SummaryServer>().set_tab(4));
+            }
+            188 => {
+                shot("models-server-looking");
+                ok(asked.borrow().last() == Some(&page_of(4, true)), &format!("the own server's tab is told, so that the search starts: {:?}", asked.borrow()));
+                settings_window::summary_server(own_servers(true));
+            }
+            190 => {
+                shot("models-server-found");
+                asked.borrow_mut().clear();
+                w(|ui| ui.global::<SummaryServer>().invoke_check());
+                w(|ui| {
+                    let g = ui.global::<SummaryServer>();
+                    g.set_picked(2);
+                    g.set_address("https://a.example/v1".into());
+                    g.invoke_check();
+                });
+                let said = asked.borrow().clone();
+                ok(said.len() == 2 && said[0].contains("Found(0)") && said[1].contains("Address(\"https://a.example/v1\")"), &format!("one found, then another address: {said:?}"));
+            }
+            192 => {
+                shot("models-server-address");
+                settings_window::summary_server(own_servers(false));
+            }
+            194 => {
+                shot("models-server-none-found");
+                settings_window::summary_server(ServerView { connected: Some(OWN_TAB), name: "LM Studio".into(), local: true, models: vec!["qwen3.5-9b".into()], model: Some(0), done: true, ..own_servers(true) });
+            }
+            196 => {
+                shot("models-server-own");
+                w(|ui| ui.set_page(0));
+                settings_window::summary(summary_view(SummaryState::None, 0));
+                settings_window::server_question(ServerQuestion { of: "a names:false".into(), name: "OpenAI".into(), names: false, passes: false });
+            }
+            198 => {
+                shot("record-summary-ask");
+                asked.borrow_mut().clear();
+                keys(&[&key(Key::Escape)]);
+                ok(w(|ui| ui.global::<SummaryServer>().get_asking()) == Some(false) && asked.borrow().is_empty(), "Esc sends nothing");
+                settings_window::server_question(ServerQuestion { of: "b".into(), name: "WR LLM Aggregator".into(), names: true, passes: true });
+            }
+            200 => {
+                shot("record-summary-ask-passes");
+                w(|ui| ui.global::<SummaryServer>().invoke_agree());
+                ok(asked.borrow().last() == Some(&format!("server {:?}", ServerAction::Agree("b".into()))), "the yes is for what was asked");
+                w(|ui| ui.global::<SummaryServer>().set_asking(false));
+                settings_window::summary(SummaryView { by: "OpenAI".into(), ..summary_view(SummaryState::Ready { outdated: false, same: false }, 4) });
+            }
+            202 => {
+                shot("record-summary-by-server");
+                settings_window::summary(summary_view(SummaryState::ServerFailed(texts::trf("{} не приймає ключ. Перевірте його в налаштуваннях сервера.", &[&"OpenAI"])), 0));
+            }
+            204 => {
+                shot("record-summary-server-failed");
+                settings_window::record_page(None);
+                w(|ui| ui.set_records_settings(true));
+            }
+            206 => {
+                shot("records-settings-no-summaries");
+                settings_window::close();
+            }
+            208 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });
@@ -2235,6 +2347,35 @@ fn said(count: i32) -> Vec<(i32, String)> {
 /// (id, just copied) of the dictations on the page.
 fn rows_of_dictations() -> Vec<(i32, bool)> {
     settings_window::with_window(|ui| ui.global::<Dictations>().get_rows().iter().map(|r| (r.id, r.copied)).collect()).unwrap_or_default()
+}
+
+const PORTS: &str = "1234, 11434, 8080, 8000";
+
+/// What the page of the server tells: it is on the screen, on this tab, with its form.
+fn page_of(tab: usize, form: bool) -> String {
+    format!("server {:?}", ServerAction::Page { shown: true, tab, form })
+}
+
+/// OpenAI just connected.
+fn cloud_server() -> ServerView {
+    ServerView {
+        connected: Some(0),
+        name: "OpenAI".into(),
+        has_key: true,
+        models: vec!["gpt-5".into(), "gpt-5-mini".into()],
+        model: Some(1),
+        hide_names: true,
+        said: texts::trf("{} відповідає. Можна робити підсумки.", &[&"OpenAI"]),
+        done: true,
+        ..Default::default()
+    }
+}
+
+/// The search is over: two servers on this PC, or none.
+fn own_servers(some: bool) -> ServerView {
+    let row = |name: &str, port: u16, n: usize| (name.to_string(), texts::trf("порт {} · моделей: {}", &[&port, &n]));
+    let found = if some { vec![row("LM Studio", 1234, 3), row("Ollama", 11434, 1)] } else { vec![] };
+    ServerView { hide_names: true, find: true, ports: PORTS.into(), found: Some(found), ..Default::default() }
 }
 
 /// The data folder as the program tells it: the usual one, or `D:\Movo` after a move.

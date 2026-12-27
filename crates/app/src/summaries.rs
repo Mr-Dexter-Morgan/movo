@@ -9,9 +9,12 @@ use std::time::{Duration, Instant};
 
 use catalog::store::Store;
 use summary::compare::{self, Choice, Kept};
-use summary::{Edit, Error, Shown, Summary, Talk, server};
+use summary::remote::{Remote, Times, models};
+use summary::{Edit, Error, Fault, Service, Shown, Summary, Talk, server};
 
+use crate::keys::Keys;
 use crate::recording::Tick;
+use crate::summary_server::{self, ServerSettings};
 use crate::summary_model;
 
 /// How often a summary that waits for a recording or a pass looks again.
@@ -112,7 +115,33 @@ fn text(e: impl std::fmt::Display) -> Error {
     Error::Failed(e.to_string())
 }
 
+/// By the server the user connected. `now`: its settings at any moment of the work.
+pub(crate) fn write_by_server(now: impl Fn() -> ServerSettings + Send + Sync + 'static, keys: Keys, times: Times, dir: &Path, detailed: bool, stop: Arc<AtomicBool>, tell: &(dyn Fn(Stage) + Sync)) -> Result<Kept, Error> {
+    let rec = records::open(dir, std::time::SystemTime::now()).map_err(text)?;
+    let talk = Talk::of(&rec);
+    let begun = now();
+    let mut target = begun.target().ok_or(Fault::NotConnected)?;
+    let hidden = begun.hides();
+    let gate = summary_server::gate(now, keys, hidden);
+    if target.service == Service::Own {
+        let key = gate(&target)?;
+        if let Some(n) = models::context(&target, begun.engine, key.as_ref(), &stop)? {
+            target.context = n;
+        }
+    }
+    let model = Remote::new(target, gate, stop.clone(), times);
+    let sent = if hidden { talk.hidden() } else { talk.clone() };
+    let s = summary::make(&sent, &model, detailed, &|s| tell(Stage::Working(s)))?;
+    if stop.load(Ordering::SeqCst) {
+        return Err(Error::Stopped);
+    }
+    keep(&rec, &talk, &s)
+}
+
 fn write(store: &Store, dir: &Path, detailed: bool, stop: Arc<AtomicBool>, tell: &(dyn Fn(Stage) + Sync)) -> Result<Kept, Error> {
+    if !summary_model::BUILT_IN {
+        return write_by_server(summary_server::now, Keys::default(), Times::default(), dir, detailed, stop, tell);
+    }
     let rec = records::open(dir, std::time::SystemTime::now()).map_err(text)?;
     let talk = Talk::of(&rec);
     let pick = summary_model::pick(store).ok_or_else(|| text("no model"))?;
@@ -120,12 +149,16 @@ fn write(store: &Store, dir: &Path, detailed: bool, stop: Arc<AtomicBool>, tell:
     let setup = pick.setup(&folder).map_err(text)?;
     let server = server::Server::start(&setup, stop)?;
     let s = summary::make(&talk, &server, detailed, &|s| tell(Stage::Working(s)))?;
+    keep(&rec, &talk, &s)
+}
+
+fn keep(rec: &records::Record, talk: &Talk, s: &Summary) -> Result<Kept, Error> {
     let _one = files();
-    if Summary::load(&rec).is_err() {
+    if Summary::load(rec).is_err() {
         // it may hold the user's own words
-        std::fs::rename(dir.join(summary::FILE), dir.join("summary-unread.json")).map_err(text)?;
+        std::fs::rename(rec.dir.join(summary::FILE), rec.dir.join("summary-unread.json")).map_err(text)?;
     }
-    compare::keep(&rec, &talk, &s).map_err(Error::Failed)
+    compare::keep(rec, talk, s).map_err(Error::Failed)
 }
 
 impl Summaries {
@@ -215,6 +248,16 @@ impl Summaries {
         s.forget(dir);
         if ended {
             s.refused.insert(dir.to_path_buf());
+        }
+    }
+
+    /// Ends all of them, asked by whomever.
+    pub fn stop_all(&self) {
+        let mut s = lock(&self.0);
+        s.waiting.clear();
+        s.later.clear();
+        if let Some(r) = &s.running {
+            r.stop.store(true, Ordering::SeqCst);
         }
     }
 

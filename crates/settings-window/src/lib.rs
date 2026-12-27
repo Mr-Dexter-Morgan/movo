@@ -17,6 +17,7 @@ mod agents;
 mod people;
 mod summary;
 mod summary_rules;
+mod summary_server;
 mod data_folder;
 mod dictations;
 mod swaps;
@@ -28,6 +29,7 @@ pub use agents::{AgentsAction, AgentsView, Allowed, agents, agents_copied};
 pub use dictations::{dictation_copied, dictations};
 pub use summary::{SummaryAction, SummaryChange, SummaryLine, SummaryPart, SummaryPoint, SummaryState, SummaryView, summary};
 pub use summary_rules::{SummaryRule, SummaryRulesView, summary_rules};
+pub use summary_server::{OWN_TAB, ServerAction, ServerBusy, ServerPlace, ServerQuestion, ServerView, TypedKey, server_question, summary_server};
 pub use data_folder::{DataAction, DataState, DataView, data_folder};
 pub use swaps::replacements;
 pub use unsure::{WordAnswer, WordAsk, WordForm, WordMark};
@@ -394,6 +396,8 @@ pub struct Hooks {
     /// the model chosen for summaries, and a file of the user's own for them: answer later with `models`
     pub summary_model: Box<dyn Fn(String)>,
     pub summary_file: Box<dyn Fn(std::path::PathBuf)>,
+    /// asked on the page of the server for summaries: answer later, outside the call, with `summary_server`
+    pub summary_server: Box<dyn Fn(ServerAction)>,
     /// an audio or video file chosen after Імпортувати: answer with `records` and the new record's `record_page`
     pub record_import: Box<dyn Fn(std::path::PathBuf)>,
     /// (record key, speaker key, new name trimmed; empty: back to the usual name): answer later, outside the call,
@@ -500,6 +504,8 @@ struct Open {
     unsure: unsure::State,
     summary: summary::State,
     summary_rules: SummaryRulesView,
+    /// what the question before sending is about (`ServerQuestion::of`)
+    server_asked: String,
     data: DataView,
 }
 
@@ -754,6 +760,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     unsure::connect(&ui);
     summary::connect(&ui);
     summary_rules::connect(&ui);
+    summary_server::connect(&ui);
     data_folder::connect(&ui);
     ui.on_summary_model_chosen(|id| {
         with(|o| (o.hooks.summary_model)(id.into()));
@@ -810,7 +817,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     when_made(&ui);
     let compare_rows: Rc<VecModel<CompareRow>> = Default::default();
     ui.set_compare_rows(compare_rows.clone().into());
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, picks: Default::default(), compare_rows, speakers, lines, rows: vec![], found: None, people: Default::default(), agents: Default::default(), dictations, swaps: Default::default(), unsure: Default::default(), summary: Default::default(), summary_rules: Default::default(), data: Default::default() }));
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, picks: Default::default(), compare_rows, speakers, lines, rows: vec![], found: None, people: Default::default(), agents: Default::default(), dictations, swaps: Default::default(), unsure: Default::default(), summary: Default::default(), summary_rules: Default::default(), server_asked: String::new(), data: Default::default() }));
     people(Contacts::default());
     // a new window has no search: one typed in a window closed since no longer holds
     with(|o| (o.hooks.record_search)(String::new()));
@@ -1040,6 +1047,9 @@ pub fn pass_card(card: Option<PassCard>) {
     });
 }
 
+/// «Сервер для підсумків» among the models.
+const SERVER_ROW: &str = "server";
+
 /// Моделі as they are now, and the room the downloaded ones take («677 МБ»).
 pub fn models(list: &[ModelInfo], total: &str, summary_model: &str) {
     with(|o| {
@@ -1078,7 +1088,7 @@ pub fn models(list: &[ModelInfo], total: &str, summary_model: &str) {
             .collect();
         // the open model stays open
         let open: SharedString = o.ui.get_model_open();
-        if rows.iter().all(|r| r.id != open) {
+        if open != SERVER_ROW && rows.iter().all(|r| r.id != open) {
             o.ui.set_model_open(rows.first().map(|r| r.id.clone()).unwrap_or_default());
         }
         o.ui.set_models(ModelRc::new(VecModel::from(rows)));

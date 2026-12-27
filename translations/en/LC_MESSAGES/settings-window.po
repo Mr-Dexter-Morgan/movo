@@ -1099,3 +1099,135 @@ msgstr "Nothing dictated yet"
 
 msgid "Копіювати"
 msgstr "Copy"
+
+msgid "Сервер для підсумків"
+msgstr "Server for summaries"
+
+msgid "{} · для підсумків"
+msgstr "{} · for summaries"
+
+msgid "Не під’єднано"
+msgstr "Not connected"
+
+msgid "Вставте ключ"
+msgstr "Paste the key"
+
+msgid "Приховувати імена"
+msgstr "Hide names"
+
+msgid "Сервер бачитиме «Мовець 1» замість імені"
+msgstr "The server will see “Speaker 1” instead of a name"
+
+msgid "На цьому комп’ютері"
+msgstr "On this computer"
+
+msgid "Шукати ще раз"
+msgstr "Search again"
+
+msgid "Шукати"
+msgstr "Search"
+
+msgid "Шукаю сервери на цьому комп’ютері…"
+msgstr "Looking for servers on this computer…"
+
+msgid "Серверів не знайдено. Запустіть LM Studio, Ollama чи інший сервер і пошукайте ще раз."
+msgstr "No servers found. Start LM Studio, Ollama or another server and search again."
+
+msgid "Інша адреса"
+msgstr "Another address"
+
+msgid "в мережі або в інтернеті"
+msgstr "on the network or the internet"
+
+msgid "Адреса"
+msgstr "Address"
+
+msgid "Ключ, якщо потрібен"
+msgstr "Key, if needed"
+
+msgid "Шукати автоматично"
+msgstr "Search automatically"
+
+msgid "Коли відкрито цю сторінку"
+msgstr "While this page is open"
+
+msgid "На яких портах"
+msgstr "On these ports"
+
+msgid "Стандартні"
+msgstr "Default"
+
+msgid "Текст розмови отримає лише вибраний сервер на вашому комп’ютері."
+msgstr "The text of the conversation goes only to the chosen server on your computer."
+
+msgid "Текст розмови отримає вибраний сервер. Якщо він передає запити хмарним сервісам, текст піде й туди. Звук лишається на комп’ютері."
+msgstr "The text of the conversation goes to the chosen server. If it passes requests on to cloud services, the text goes there too. The audio stays on your computer."
+
+msgid "Підсумки робитиме модель вибраного сервісу. Їй надсилається текст розмови, звук лишається на комп’ютері."
+msgstr "A model of the chosen service will make the summaries. The text of the conversation is sent to it; the audio stays on your computer."
+
+msgid "Свій сервер"
+msgstr "Own server"
+
+msgid "Сервер"
+msgstr "Server"
+
+msgid "Ключ API"
+msgstr "API key"
+
+msgid "Збережено"
+msgstr "Saved"
+
+msgid "Замінити"
+msgstr "Replace"
+
+msgid "Модель"
+msgstr "Model"
+
+msgid "Перевіряю…"
+msgstr "Checking…"
+
+msgid "Під’єднати"
+msgstr "Connect"
+
+msgid "Перевірити й зберегти"
+msgstr "Check and save"
+
+msgid "Від’єднати"
+msgstr "Disconnect"
+
+msgid "Підійде LM Studio, Ollama, llama.cpp або інший сервер, сумісний з OpenAI."
+msgstr "LM Studio, Ollama, llama.cpp or any other OpenAI-compatible server will do."
+
+msgid "Ключ створюють у своєму акаунті сервісу. Підсумки оплачуються за його тарифом, тому задайте там ліміт витрат."
+msgstr "You create the key in your account with the service. Summaries are billed at its rates, so set a spending limit there."
+
+msgid "Надіслати текст цієї розмови?"
+msgstr "Send the text of this conversation?"
+
+msgid "{} отримає весь текст розмови й може передати його хмарному сервісу. Звук лишається на комп’ютері. Надісланий текст відкликати не можна."
+msgstr "{} will get the whole text of the conversation and may pass it on to a cloud service. The audio stays on your computer. Once sent, the text cannot be taken back."
+
+msgid "{} отримає весь текст розмови. Звук лишається на комп’ютері. Надісланий текст відкликати не можна."
+msgstr "{} will get the whole text of the conversation. The audio stays on your computer. Once sent, the text cannot be taken back."
+
+msgid "Імена учасників теж буде надіслано."
+msgstr "The names of the people in it will be sent too."
+
+msgid "Імена учасників буде замінено на «Мовець 1», але імена, сказані вголос, лишаться в тексті."
+msgstr "The names of the people in it will be replaced with “Speaker 1”, but names said aloud stay in the text."
+
+msgid "Movo питає про це один раз для кожного сервера."
+msgstr "Movo asks this once for each server."
+
+msgid "Надіслати"
+msgstr "Send"
+
+msgid "Підсумок зробив сервер {}."
+msgstr "Summary made by {}."
+
+msgid "Налаштування сервера"
+msgstr "Server settings"
+
+msgid "Щоб робити підсумки, під’єднайте сервіс або свій сервер."
+msgstr "To make summaries, connect a service or your own server."
