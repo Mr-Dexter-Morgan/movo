@@ -506,6 +506,23 @@ fn line(id: usize, label: &str) -> Item {
     Item { id, label: label.into(), ..Default::default() }
 }
 
+/// Every way of switching the memory of dictations comes here; off: the kept ones are forgotten at once.
+fn set_remember(on: bool) {
+    REMEMBER_ON.store(on, Ordering::Relaxed);
+    if !on && let Ok(mut shown) = LAST_SHOWN.lock() {
+        shown.clear();
+        crate::last::clear();
+    }
+}
+
+/// The kept dictations, noted as what the menu shows.
+fn last_for_menu() -> Vec<(String, String)> {
+    let Ok(mut shown) = LAST_SHOWN.lock() else { return vec![] };
+    let last = crate::last::list();
+    *shown = last.iter().map(|(_, text)| text.clone()).collect();
+    last
+}
+
 /// The menu's lines about dictation. `emoji`: on or off, None without their model; `last`: labels and texts, newest first.
 fn dictation_lines(emoji: Option<bool>, remember: bool, last: &[(String, String)]) -> Vec<Item> {
     let mut lines = vec![];
@@ -629,11 +646,7 @@ fn control(
             Item { disabled: busy, ..line(RECORD, record) },
         ];
         let emoji = models_ui::emoji_ready().then(|| EMOJI_ON.load(Ordering::Relaxed));
-        let last = crate::last::list();
-        lines.extend(dictation_lines(emoji, REMEMBER_ON.load(Ordering::Relaxed), &last));
-        if let Ok(mut g) = LAST_SHOWN.lock() {
-            *g = last.into_iter().map(|(_, text)| text).collect();
-        }
+        lines.extend(dictation_lines(emoji, REMEMBER_ON.load(Ordering::Relaxed), &last_for_menu()));
         lines.push(Item { gap: true, ..line(SETTINGS, tr("Налаштування…")) });
         lines.push(line(NEW_BUTTON, tr("Змінити кнопку…")));
         if let Some(v) = shown.lock().ok().and_then(|g| g.clone()) {
@@ -659,7 +672,7 @@ fn control(
     let listener = if s.trigger.is_empty() { None } else { Some(listen(&s, &tx)?) };
     let rules = Rules::of(&s);
     let first = s.trigger.is_empty();
-    REMEMBER_ON.store(s.remember_dictations, Ordering::Relaxed);
+    set_remember(s.remember_dictations);
     let mut c = Controller::new(
         Live { emoji: emoji_helper(&s), music: crate::music::Music::start(&dir), in_call: false, s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, summaries, player: Player::default(), heard: Default::default(), search, shown: None, query: String::new(), paste_log: dir.join(crate::paste_log::FILE), window_place: dir.join(WINDOW_PLACE) },
         rules,
@@ -1232,7 +1245,7 @@ fn apply_live(c: &mut Controller<Live>, new: Settings, learning: bool, tx: &Send
     let s = c.parts.s.clone();
     texts::set(texts::from_setting(&s.ui_language));
     c.rules = Rules::of(&s);
-    REMEMBER_ON.store(s.remember_dictations, Ordering::Relaxed);
+    set_remember(s.remember_dictations);
     if s.emoji != old.emoji {
         c.parts.emoji = emoji_helper(&s);
     }
@@ -1958,6 +1971,20 @@ pub fn settings_path(exe: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dictations_are_forgotten_once_remembering_is_switched_off() {
+        set_remember(true);
+        crate::last::add("Папка \"C:\\нова\" & «Ціна»");
+        assert_eq!(last_for_menu().len(), 1);
+        // another setting changed: still on
+        set_remember(true);
+        assert_eq!(last_for_menu().len(), 1);
+        set_remember(false);
+        assert_eq!(*LAST_SHOWN.lock().unwrap(), Vec::<String>::new(), "a menu still open copies nothing");
+        set_remember(true);
+        assert_eq!(last_for_menu(), []);
+    }
 
     #[test]
     fn the_menu_offers_the_last_dictations_only_while_they_are_remembered() {

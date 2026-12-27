@@ -33,6 +33,12 @@ pub fn add(text: &str) {
     }
 }
 
+pub fn clear() {
+    if let Ok(mut l) = LAST.lock() {
+        l.clear();
+    }
+}
+
 /// What the menu shows and copies, the newest first.
 pub fn list() -> Vec<(String, String)> {
     LAST.lock().map(|l| l.iter().map(|t| (label(t), t.clone())).collect()).unwrap_or_default()
