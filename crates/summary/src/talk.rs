@@ -35,6 +35,19 @@ impl Talk {
         }
     }
 
+    /// The same talk with «Мовець 1» in place of every name the user gave; names said aloud stay in the words.
+    pub fn hidden(&self) -> Talk {
+        let number = |key: &str| key.strip_prefix("speaker:").and_then(|n| n.parse::<u32>().ok());
+        let next = self.lines.iter().filter_map(|l| number(&l.key)).max().unwrap_or(0) + 1;
+        let name = |l: &Said| match (l.key.as_str(), number(&l.key)) {
+            ("me", _) => records::who(Who::Me),
+            (_, Some(n)) => records::who(Who::Speaker(n)),
+            _ if l.name == records::who(Who::Them) => l.name.clone(),
+            _ => records::who(Who::Speaker(next)),
+        };
+        Talk { lines: self.lines.iter().map(|l| Said { name: name(l), ..l.clone() }).collect() }
+    }
+
     /// Lines `from..to` (from 0), numbered from 1 as in the whole talk.
     pub(crate) fn numbered(&self, from: usize, to: usize) -> String {
         let to = to.min(self.lines.len());
@@ -105,6 +118,16 @@ mod tests {
         let t = Talk::from(&meta(&[("speaker:1", "Олена"), ("speaker:2", "Олена")]), &[line(Who::Speaker(1), "так"), line(Who::Speaker(2), "ні\nа може")]);
         assert_eq!(t.numbered(0, 9), "1. Олена: так\n2. Олена (2): ні а може");
         assert_eq!((t.key_of("Олена"), t.key_of("Олена (2)"), t.key_of("Хтось")), ("speaker:1".into(), "speaker:2".into(), String::new()));
+    }
+
+    #[test]
+    fn hidden_names_are_nowhere_but_in_the_words() {
+        let lines = [line(Who::Me, "Олено, так"), line(Who::Speaker(2), "ні"), line(Who::Them, "що?")];
+        let t = Talk::from(&meta(&[("me", "Вітя"), ("speaker:2", "Олена \"Л\""), ("them", "Банк")]), &lines);
+        assert_eq!(t.hidden().numbered(0, 9), "1. Я: Олено, так\n2. Мовець 2: ні\n3. Мовець 3: що?");
+        assert_eq!((t.hidden().mark(), t.hidden().key_of("Мовець 3")), (t.mark(), "them".into()));
+        let usual = Talk::from(&meta(&[]), &lines);
+        assert_eq!(usual.hidden(), usual, "nothing to hide");
     }
 
     #[test]

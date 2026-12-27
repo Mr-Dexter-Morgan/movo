@@ -1,12 +1,17 @@
 //! The summary of a record: what it was about, decisions, tasks, open questions. `make` asks a language model for it
-//! (quick: once; detailed: topic by topic, then checked), `server` runs one on this PC, `Summary` is what is kept
+//! (quick: once; detailed: topic by topic, then checked), `server` runs one on this PC, `remote` asks a service or a
+//! server of the user's, `Summary` is what is kept
 //! beside the record. Nothing here shows text to the user: the program words the steps and errors itself.
 
+mod address;
 mod ask;
 pub mod compare;
+mod key;
 mod make;
+pub mod remote;
 mod rules;
 pub mod server;
+mod service;
 mod talk;
 
 use std::collections::BTreeMap;
@@ -15,9 +20,12 @@ use std::path::Path;
 use records::{Record, write_atomic};
 use serde_json::{Value, json};
 
+pub use address::{Address, BadAddress};
 pub use ask::{Heard, Model, Question};
+pub use key::Key;
 pub use make::{Shown, Step, make};
 pub use rules::Rules;
+pub use service::Service;
 pub use talk::Talk;
 
 pub const FILE: &str = "summary.json";
@@ -30,7 +38,48 @@ pub enum Error {
     NoRoom { needed_mb: u64, free_mb: Option<u64> },
     /// said nothing for too long, or ended by itself
     Silent,
+    /// a service or a server of the user's did not do it
+    Server(Fault),
     Failed(String),
+}
+
+/// Why a server made no summary. Never holds its own words: they are somebody else's and may repeat the key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// no server is connected, or another one than the summary was asked of
+    NotConnected,
+    /// the user has not agreed to send texts there
+    NoConsent,
+    NoKey,
+    /// the key is not taken (401)
+    BadKey,
+    /// this key may not do it, or not from this country (403)
+    Denied,
+    /// too many questions, or the money is spent (402, 429)
+    Limit,
+    NoModel,
+    /// not reached, or said nothing for too long
+    Offline,
+    /// it answers, but cannot work now (5xx)
+    Down,
+    /// it stopped in the middle of the answer
+    Cut,
+    /// the model declined to answer
+    Declined,
+    /// the talk or its answer is longer than the model takes
+    TooLong,
+    /// it sends to another address (3xx)
+    Moved,
+    /// it did not take the question, with this HTTP status
+    Refused(u16),
+    /// what it answered is no summary
+    Unreadable,
+}
+
+impl From<Fault> for Error {
+    fn from(f: Fault) -> Error {
+        Error::Server(f)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +119,8 @@ pub struct Point {
 pub struct Summary {
     /// the model's id
     pub model: String,
+    /// the server that made it, as the user knows it; "": a model on this PC
+    pub by: String,
     /// when it was made (UTC, ISO 8601)
     pub made: String,
     pub detailed: bool,
@@ -127,7 +178,7 @@ impl Summary {
         let mut renamed: Vec<(String, String)> = vec![];
         for (key, was) in &mut self.names {
             let Some(now) = talk.name_of(key) else { continue };
-            if now != was && was.split(' ').next_back().is_some_and(|n| n.parse::<u32>().is_ok()) {
+            if now != was && numbered(was) {
                 renamed.push((std::mem::replace(was, now.into()), now.into()));
             }
         }
@@ -197,11 +248,15 @@ impl Summary {
                 v
             }).collect()
         };
-        json!({
+        let mut out = json!({
             "version": 1, "model": self.model, "made": self.made, "detailed": self.detailed, "of": self.of, "names": self.names,
             "about": self.about, "about_edited": self.about_edited,
             "decisions": points(Part::Decisions), "tasks": points(Part::Tasks), "questions": points(Part::Questions),
-        })
+        });
+        if !self.by.is_empty() {
+            out["by"] = json!(self.by);
+        }
+        out
     }
 
     fn from_json(text: &str) -> Option<Summary> {
@@ -210,7 +265,7 @@ impl Summary {
             return None;
         }
         let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
-        let mut out = Summary { model: s(&v["model"]), made: s(&v["made"]), detailed: v["detailed"] == true, of: s(&v["of"]), about: s(&v["about"]), about_edited: v["about_edited"] == true, ..Default::default() };
+        let mut out = Summary { model: s(&v["model"]), by: s(&v["by"]), made: s(&v["made"]), detailed: v["detailed"] == true, of: s(&v["of"]), about: s(&v["about"]), about_edited: v["about_edited"] == true, ..Default::default() };
         out.names = v["names"].as_object().into_iter().flatten().map(|(k, n)| (k.clone(), s(n))).collect();
         for p in Part::ALL {
             for x in v[p.key()].as_array()? {
@@ -239,6 +294,11 @@ pub struct Edit {
     pub was: String,
     /// its new words, who and when; without words it is deleted
     pub point: Point,
+}
+
+/// A name like «Мовець 1»: nobody's own.
+fn numbered(name: &str) -> bool {
+    name.split(' ').next_back().is_some_and(|n| n.parse::<u32>().is_ok())
 }
 
 /// `s` with each `was` that is not a part of a longer word or number put as `now`.
@@ -300,7 +360,7 @@ mod tests {
     #[test]
     fn what_is_kept_comes_back_word_for_word() {
         let odd = "Ціна «5» \"six\" C:\\нова\\тека <b class=\"x\">\u{426}</b>";
-        let mut s = Summary { model: "qwen".into(), made: "2026-12-21T10:00:00Z".into(), detailed: true, of: "ab".into(), about: odd.into(), about_edited: true, names: [("me".to_string(), odd.to_string())].into(), ..Default::default() };
+        let mut s = Summary { model: "qwen".into(), by: odd.into(), made: "2026-12-21T10:00:00Z".into(), detailed: true, of: "ab".into(), about: odd.into(), about_edited: true, names: [("me".to_string(), odd.to_string())].into(), ..Default::default() };
         s.tasks.push(Point { text: odd.into(), who: "speaker:2".into(), due: "до п'ятниці".into(), at: vec![1.5, 60.0], doubt: true, edited: false });
         s.questions.push(Point { text: odd.into(), edited: true, ..Default::default() });
         let dir = std::env::temp_dir().join(format!("movo-summary-{}", std::process::id()));

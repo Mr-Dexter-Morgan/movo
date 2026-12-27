@@ -74,7 +74,11 @@ pub fn make(t: &Talk, m: &dyn Model, detailed: bool, tell: Tell) -> Result<Summa
     } else {
         at_once(t, m, tell)?
     };
+    if !t.lines.is_empty() && s.about.is_empty() && Part::ALL.iter().all(|p| s.part(*p).is_empty()) {
+        return Err(unread());
+    }
     s.model = m.id().into();
+    s.by = m.by().into();
     s.made = records::stamp(std::time::SystemTime::now()).unwrap_or_default();
     s.detailed = detailed;
     s.of = t.mark();
@@ -107,7 +111,7 @@ fn at_once(t: &Talk, m: &dyn Model, tell: Tell) -> Result<Summary, Error> {
 }
 
 fn unread() -> Error {
-    Error::Failed("the answer cannot be read".into())
+    crate::Fault::Unreadable.into()
 }
 
 /// Runs `f` for 0..n, a few at a time; the first error stops the rest.

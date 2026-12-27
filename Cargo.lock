@@ -2862,6 +2862,7 @@ dependencies = [
  "windows",
  "windows-core",
  "winresource",
+ "zeroize",
 ]
 
 [[package]]
@@ -4795,6 +4796,7 @@ dependencies = [
  "texts",
  "ureq 3.6.0",
  "windows",
+ "zeroize",
 ]
 
 [[package]]

@@ -142,6 +142,8 @@ pub fn keep(rec: &Record, talk: &Talk, new: &Summary) -> Result<Kept, String> {
         return Ok(Kept::First);
     };
     let old = old.named(talk);
+    // made with hidden names, it says «Мовець 1» where the old one has a name
+    let new = &new.clone().named(talk);
     let changes = changes(&old, new);
     if changes.iter().all(Change::same) {
         merged(new, &changes, |_| false).save(rec)?;
