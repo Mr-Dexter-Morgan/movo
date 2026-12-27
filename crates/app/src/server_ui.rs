@@ -27,6 +27,13 @@ pub enum Came {
     Found { n: u64, found: Vec<Found> },
 }
 
+impl Came {
+    /// What the worker found out about the connected own server: as if the page had asked.
+    pub fn own(address: Address, m: Models) -> Came {
+        Came::Checked { n: 0, service: Service::Own, address, key: None, typed: false, r: Ok(m) }
+    }
+}
+
 impl Job {
     pub fn run(self) -> Came {
         match self {
@@ -187,7 +194,6 @@ impl Panel {
     fn checked_place(&self, tab: usize, place: ServerPlace, s: &ServerSettings) -> Result<(Service, Address), String> {
         let service = of_tab(tab);
         let address = match place {
-            ServerPlace::Found(i) => self.found.iter().flatten().nth(i).map(|f| f.address.clone()),
             ServerPlace::Address(a) => Some(Address::parse(&a).map_err(|e| match e {
                 BadAddress::Unreadable => trf("Адреса не підходить. Вона має виглядати так: {}", &[&"https://example.com/v1"]),
                 BadAddress::NotSecure => tr("Для сервера не на цьому комп’ютері потрібна адреса, що починається з https://").into(),
@@ -247,6 +253,7 @@ impl Panel {
                     && s.service == Some(service)
                     && s.place(service).as_ref() == Some(&address)
                 {
+                    did.save = s.seen(&m);
                     self.listed = Some((service, address, m));
                 }
             }
@@ -296,7 +303,7 @@ impl Panel {
             return m.models.clone();
         }
         let one = s.service.and_then(|x| s.models.get(&x));
-        one.map(|c| Listed { id: c.id.clone(), name: c.id.clone(), context: c.context, output: c.output }).into_iter().collect()
+        one.map(|c| Listed { id: c.id.clone(), name: c.id.clone(), context: c.context, output: c.output, stays: c.stays }).into_iter().collect()
     }
 
     pub fn view(&self, s: &ServerSettings) -> ServerView {
@@ -304,12 +311,13 @@ impl Panel {
         let chosen = s.service.and_then(|x| s.models.get(&x));
         // one the server has no more, as long as no other is chosen
         if let Some(c) = chosen.filter(|c| models.iter().all(|m| m.id != c.id)) {
-            models.push(Listed { id: c.id.clone(), name: c.id.clone(), context: c.context, output: c.output });
+            models.push(Listed { id: c.id.clone(), name: c.id.clone(), context: c.context, output: c.output, stays: c.stays });
         }
         let connected = s.service.filter(|x| s.place(*x).is_some());
         ServerView {
             connected: connected.map(tab),
             name: connected.map(|x| name(s, x)).unwrap_or_default(),
+            address: s.address.as_ref().filter(|_| s.service == Some(Service::Own)).map(Address::to_string).unwrap_or_default(),
             has_key: connected.and_then(|x| self.keys.get(x, &s.place(x)?)).is_some(),
             model: chosen.and_then(|c| models.iter().position(|m| m.id == c.id)),
             models: models.into_iter().map(|m| m.name).collect(),
@@ -332,11 +340,11 @@ fn name(s: &ServerSettings, service: Service) -> String {
     service.name().map_or_else(own, str::to_string)
 }
 
-fn row(f: &Found) -> (String, String) {
+fn row(f: &Found) -> (String, String, String) {
     let name = if f.engine == Engine::Unknown { tr("Сервер") } else { f.engine.name().unwrap_or_default() };
     let n = f.models.len();
     let port = f.address.port();
-    (name.into(), if n == 0 { trf("порт {} · потрібен ключ", &[&port]) } else { trf("порт {} · моделей: {}", &[&port, &n]) })
+    (f.address.to_string(), name.into(), if n == 0 { trf("порт {} · потрібен ключ", &[&port]) } else { trf("порт {} · моделей: {}", &[&port, &n]) })
 }
 
 /// What a yes would be about; the window gives it back with the yes.
@@ -380,7 +388,7 @@ fn not_removed(e: &NotKept) -> String {
 mod tests {
     use super::*;
     use settings_window::TypedKey;
-    use summary::remote::stand::{Reply, Stand};
+    use summary::remote::stand::{Reply, Seen, Stand};
 
     struct World {
         p: Panel,
@@ -468,9 +476,53 @@ mod tests {
         assert_eq!((w.view().models.len(), stand.seen().len()), (2, 2));
     }
 
+    /// Ollama with one model.
+    fn ollama(s: &Seen) -> Reply {
+        match s.path.as_str() {
+            "/v1/models" => Reply::json(200, r#"{"data":[{"id":"q:4b","owned_by":"library"}]}"#),
+            "/api/tags" => Reply::json(200, r#"{"models":[{"name":"q:4b","digest":"a1"}]}"#),
+            _ => Reply::json(404, "{}"),
+        }
+    }
+
+    #[test]
+    fn what_is_behind_the_port_is_looked_at_again_when_the_page_opens() {
+        let other = Arc::new(AtomicBool::new(false));
+        let theirs = other.clone();
+        let stand = Stand::new(move |s| if theirs.load(Ordering::SeqCst) { Reply::json(200, r#"{"data":[{"id":"q:4b","owned_by":"library","local":false}]}"#) } else { ollama(s) });
+        let mut w = World::new("again", None);
+        w.s.find = false;
+        assert_eq!(w.check(OWN_TAB, ServerPlace::Address(stand.address("/v1").to_string()), ""), (true, true));
+        assert!(question(&w.s).is_none() && w.view().local);
+        let page = ServerAction::Page { shown: true, tab: OWN_TAB, form: false };
+        w.p = Panel::with(w.keys.clone());
+        assert_eq!(w.act(page.clone()), (false, false), "the same: nothing to save");
+        other.store(true, Ordering::SeqCst);
+        w.p = Panel::with(w.keys.clone());
+        assert_eq!(w.act(page), (true, false));
+        let q = question(&w.s).unwrap();
+        assert!(q.passes && !q.names && q.name == "WR LLM Aggregator" && !w.view().local, "{q:?}");
+    }
+
+    /// «Змінити» of a server elsewhere while Ollama runs here: the key goes where the form stands, and Ollama gets none.
+    #[test]
+    fn a_new_key_goes_to_the_connected_server_and_nowhere_else() {
+        let here = Stand::new(ollama);
+        let mine = Stand::new(|q| if q.header("authorization").is_some() { Reply::json(200, r#"{"data":[{"id":"m"}]}"#) } else { Reply::json(401, "{}") });
+        let mut w = World::new("mine", None);
+        w.s.ports = vec![here.port()];
+        let at = mine.address("/v1").to_string();
+        w.check(OWN_TAB, ServerPlace::Address(at.clone()), "sk-Marker-old");
+        w.act(ServerAction::Page { shown: true, tab: OWN_TAB, form: true });
+        assert_eq!((w.view().found.unwrap().len(), w.view().address), (1, at.clone()));
+        assert_eq!(w.check(OWN_TAB, ServerPlace::Address(at), "sk-Marker-new"), (true, false));
+        assert_eq!(w.keys.get(Service::Own, &mine.address("/v1")), Key::new("sk-Marker-new"));
+        assert!(here.seen().iter().all(|s| s.header("authorization").is_none()));
+    }
+
     #[test]
     fn own_servers_are_looked_for_only_when_the_page_is_open() {
-        let found = Stand::new(|_| Reply::json(200, r#"{"data":[{"id":"q:4b","owned_by":"library"}]}"#));
+        let found = Stand::new(ollama);
         let mut w = World::new("own", None);
         w.s.ports = vec![found.port()];
         let page = |tab, form| ServerAction::Page { shown: true, tab, form };
@@ -480,10 +532,11 @@ mod tests {
         w.act(page(OWN_TAB, true));
         assert_eq!((w.view().found, found.seen().len()), (None, 0));
         w.act(ServerAction::FindBySelf(true));
-        assert_eq!((w.view().found.unwrap(), found.seen().len()), (vec![("Ollama".to_string(), format!("порт {} · моделей: 1", found.port()))], 1));
+        assert_eq!((w.view().found.unwrap(), found.seen().len()), (vec![(found.address("/v1").to_string(), "Ollama".to_string(), format!("порт {} · моделей: 1", found.port()))], 1));
 
-        assert_eq!(w.check(OWN_TAB, ServerPlace::Found(0), ""), (true, true));
+        assert_eq!(w.check(OWN_TAB, ServerPlace::Address(found.address("/v1").to_string()), ""), (true, true));
         let v = w.view();
+        assert_eq!(v.address, found.address("/v1").to_string());
         assert!(v.local && v.connected == Some(OWN_TAB) && !v.has_key && v.name == "Ollama");
         assert_eq!(question(&w.s), None, "the page said where the text goes");
 

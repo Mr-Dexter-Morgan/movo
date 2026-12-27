@@ -473,6 +473,9 @@ msgstr "Details"
 msgid "Про обробку цього запису ще нічого не відомо."
 msgstr "Nothing is known yet about how this recording was processed."
 
+msgid "Пошук"
+msgstr "Search"
+
 msgid "Пошук у записах"
 msgstr "Search recordings"
 

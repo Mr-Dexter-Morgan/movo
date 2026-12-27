@@ -3,10 +3,10 @@
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use zeroize::Zeroizing;
 
-use super::{Target, Times, http, refusal, wire};
+use super::{Times, http, own, refusal, wire};
 use crate::{Address, Error, Fault, Key, Service};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -16,9 +16,11 @@ pub struct Listed {
     pub name: String,
     pub context: Option<usize>,
     pub output: Option<usize>,
+    /// what it is asked goes no further than the program that runs it
+    pub stays: bool,
 }
 
-/// A program that runs models, by what it says of itself in its list.
+/// A program that runs models.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Engine {
     LlamaCpp,
@@ -52,37 +54,22 @@ impl Engine {
         use Engine::*;
         [LlamaCpp, LmStudio, Ollama, KoboldCpp, Vllm, TextGen, Aggregator].into_iter().find(|e| e.name() == Some(name)).unwrap_or(Unknown)
     }
-
-    /// The model runs in the program itself: what it is asked goes no further.
-    pub fn keeps(self, model: &str) -> bool {
-        match self {
-            Engine::Aggregator | Engine::Unknown => false,
-            Engine::Ollama => !model.ends_with("cloud"),
-            _ => true,
-        }
-    }
-
-    fn of(rows: &[Value]) -> Engine {
-        let named = |r: &Value| match r["owned_by"].as_str()?.to_lowercase().as_str() {
-            "llamacpp" => Some(Engine::LlamaCpp),
-            "organization_owner" => Some(Engine::LmStudio),
-            "library" => Some(Engine::Ollama),
-            "koboldcpp" => Some(Engine::KoboldCpp),
-            "vllm" => Some(Engine::Vllm),
-            "user" => Some(Engine::TextGen),
-            _ => None,
-        };
-        if rows.iter().any(|r| r["local"].is_boolean()) {
-            return Engine::Aggregator;
-        }
-        rows.iter().find_map(named).unwrap_or(Engine::Unknown)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Models {
     pub engine: Engine,
     pub models: Vec<Listed>,
+    /// what only this program answers
+    pub(super) sign: Value,
+}
+
+impl Models {
+    /// For tests: a list with nothing more known.
+    #[cfg(any(test, feature = "stand"))]
+    pub fn of(engine: Engine, models: Vec<Listed>) -> Models {
+        Models { engine, models, sign: Value::Null }
+    }
 }
 
 const TIMES: Times = Times { connect: Duration::from_secs(10), silence: Duration::from_secs(30) };
@@ -92,6 +79,8 @@ pub(super) struct Asker<'a> {
     pub key: Option<&'a Key>,
     pub stop: &'a AtomicBool,
     pub times: Times,
+    /// silence does not end it while the server is there
+    pub patient: bool,
 }
 
 impl Asker<'_> {
@@ -99,9 +88,9 @@ impl Asker<'_> {
         self.send(url, wire::headers(s, self.key), None)
     }
 
-    fn send(&self, url: String, headers: Vec<(&'static str, Zeroizing<String>)>, body: Option<String>) -> Result<Value, Error> {
+    pub fn send(&self, url: String, headers: Vec<(&'static str, Zeroizing<String>)>, body: Option<String>) -> Result<Value, Error> {
         let mut said = None;
-        let call = http::Call { url, headers, body, local: self.address.local() };
+        let call = http::Call { url, headers, body, local: self.address.local(), alive: self.patient.then(|| self.address.at("/models")) };
         let refused = http::run(call, self.times, self.stop, &mut |s| {
             if let http::Said::Whole(b) = s {
                 said = Some(serde_json::from_str(&b).map_err(|_| Fault::Unreadable)?);
@@ -119,18 +108,23 @@ impl Asker<'_> {
     }
 }
 
-fn size(v: &Value) -> Option<usize> {
+pub(super) fn size(v: &Value) -> Option<usize> {
     v.as_u64().filter(|n| *n > 0).and_then(|n| usize::try_from(n).ok())
 }
 
 /// The models of a server that can make a summary, in its order; it takes the key, or the error says why not.
 pub fn models(s: Service, address: &Address, key: Option<&Key>, stop: &AtomicBool) -> Result<Models, Error> {
-    let a = Asker { address, key, stop, times: TIMES };
-    list(s, &a)
+    let a = Asker { address, key, stop, times: TIMES, patient: false };
+    let (mut m, alike) = list(s, &a)?;
+    if s == Service::Own && alike {
+        own::confirm(&mut m, &a)?;
+    }
+    Ok(m)
 }
 
-pub(super) fn list(s: Service, a: &Asker) -> Result<Models, Error> {
-    let mut engine = Engine::Unknown;
+/// The list alone, and whether all of it speaks of one program.
+pub(super) fn list(s: Service, a: &Asker) -> Result<(Models, bool), Error> {
+    let (mut engine, mut alike) = (Engine::Unknown, false);
     let listed = match s {
         Service::OpenAi => chosen(rows(&a.get(a.address.at("/models"), s)?, "data")?, talks),
         Service::Google => google(a)?,
@@ -140,22 +134,22 @@ pub(super) fn list(s: Service, a: &Asker) -> Result<Models, Error> {
             let all = rows(&a.get(a.address.at("/models"), s)?, "data")?;
             let can = |r: &Value| r["supported_parameters"].as_array().is_some_and(|p| p.iter().any(|x| x == "structured_outputs"));
             all.iter().filter(|r| can(r)).filter_map(|r| {
-                Some(Listed { id: id(r)?, name: r["name"].as_str().or(r["id"].as_str())?.into(), context: size(&r["context_length"]), output: size(&r["top_provider"]["max_completion_tokens"]) })
+                Some(Listed { id: id(r)?, name: r["name"].as_str().or(r["id"].as_str())?.into(), context: size(&r["context_length"]), output: size(&r["top_provider"]["max_completion_tokens"]), stays: false })
             }).collect()
         }
         Service::Claude => {
             let all = rows(&a.get(a.address.at("/models?limit=1000"), s)?, "data")?;
             all.iter().filter(|r| r["capabilities"]["structured_outputs"]["supported"] != false).filter_map(|r| {
-                Some(Listed { id: id(r)?, name: r["display_name"].as_str().or(r["id"].as_str())?.into(), context: size(&r["max_input_tokens"]), output: size(&r["max_tokens"]) })
+                Some(Listed { id: id(r)?, name: r["display_name"].as_str().or(r["id"].as_str())?.into(), context: size(&r["max_input_tokens"]), output: size(&r["max_tokens"]), stays: false })
             }).collect()
         }
         Service::Own => {
             let all = rows(&a.get(a.address.at("/models"), s)?, "data")?;
-            engine = Engine::of(&all);
+            (engine, alike) = own::engine(&all);
             chosen(all, |id| !id.to_lowercase().contains("embed"))
         }
     };
-    if listed.is_empty() { Err(Fault::NoModel.into()) } else { Ok(Models { engine, models: listed }) }
+    if listed.is_empty() { Err(Fault::NoModel.into()) } else { Ok((Models { engine, models: listed, sign: Value::Null }, alike)) }
 }
 
 fn rows(v: &Value, field: &str) -> Result<Vec<Value>, Error> {
@@ -174,7 +168,7 @@ fn chosen(all: Vec<Value>, f: impl Fn(&str) -> bool) -> Vec<Listed> {
     let one = |r: &Value| {
         let id = id(r)?;
         let context = ["context_window", "context_length", "max_model_len"].iter().find_map(|k| size(&r[*k]));
-        Some(Listed { name: id.clone(), id, context, output: size(&r["max_output_tokens"]) })
+        Some(Listed { name: id.clone(), id, context, output: size(&r["max_output_tokens"]), stays: false })
     };
     let all: Vec<Listed> = all.iter().filter_map(one).collect();
     let some: Vec<Listed> = all.iter().filter(|l| f(&l.id)).cloned().collect();
@@ -234,7 +228,7 @@ fn google(a: &Asker) -> Result<Vec<Listed>, Error> {
             if !answers || !["gemini-", "gemma-"].iter().any(|p| id.starts_with(p)) || NOT.iter().any(|n| id.contains(n)) {
                 continue;
             }
-            out.push(Listed { id: id.into(), name: r["displayName"].as_str().unwrap_or(id).into(), context: size(&r["inputTokenLimit"]), output: size(&r["outputTokenLimit"]) });
+            out.push(Listed { id: id.into(), name: r["displayName"].as_str().unwrap_or(id).into(), context: size(&r["inputTokenLimit"]), output: size(&r["outputTokenLimit"]), stays: false });
         }
         match v["nextPageToken"].as_str().filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_=.".contains(&b))) {
             Some(t) => next = format!("&pageToken={t}"),
@@ -242,37 +236,4 @@ fn google(a: &Asker) -> Result<Vec<Listed>, Error> {
         }
     }
     Ok(out)
-}
-
-/// The context an own server has given the model, as it is now; none when it does not say. Ollama is asked to load the
-/// model first: it cuts a longer question without a word.
-pub fn context(t: &Target, engine: Engine, key: Option<&Key>, stop: &AtomicBool) -> Result<Option<usize>, Error> {
-    let a = Asker { address: &t.address, key, stop, times: TIMES };
-    let ask = |path: &str| match a.get(t.address.root(path), t.service) {
-        Err(Error::Stopped) => Err(Error::Stopped),
-        r => Ok(r.unwrap_or_default()),
-    };
-    let same = |v: &Value| v.as_str().is_some_and(|n| n == t.model || n == format!("{}:latest", t.model));
-    Ok(match engine {
-        Engine::LlamaCpp => size(&ask("/props")?["default_generation_settings"]["n_ctx"]),
-        Engine::KoboldCpp => size(&ask("/api/v1/config/max_context_length")?["value"]),
-        Engine::LmStudio => ask("/api/v0/models")?["data"].as_array().into_iter().flatten().find(|r| same(&r["id"])).and_then(|r| size(&r["loaded_context_length"])),
-        Engine::Ollama if !engine.keeps(&t.model) => None,
-        Engine::Ollama => {
-            let loaded = |v: Value| v["models"].as_array().into_iter().flatten().find(|r| same(&r["name"]) || same(&r["model"])).and_then(|r| size(&r["context_length"]));
-            match loaded(ask("/api/ps")?) {
-                Some(n) => Some(n),
-                None => {
-                    // a big model takes its time to load
-                    let slow = Asker { times: Times { silence: Duration::from_secs(120), ..TIMES }, ..a };
-                    let body = json!({ "model": t.model, "stream": false }).to_string();
-                    if let Err(Error::Stopped) = slow.send(t.address.root("/api/generate"), wire::headers(t.service, key), Some(body)) {
-                        return Err(Error::Stopped);
-                    }
-                    loaded(ask("/api/ps")?)
-                }
-            }
-        }
-        _ => None,
-    })
 }

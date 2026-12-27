@@ -4,6 +4,7 @@
 pub mod find;
 mod http;
 pub mod models;
+pub mod own;
 mod refusal;
 #[cfg(any(test, feature = "stand"))]
 pub mod stand;
@@ -31,6 +32,8 @@ pub struct Target {
     pub context: usize,
     /// the longest answer the model gives, in tokens, when it is known
     pub output: Option<usize>,
+    /// questions it takes at once
+    pub places: usize,
 }
 
 /// Asked right before each request: may this go to that server now, and with what key (none: it needs none).
@@ -39,7 +42,7 @@ pub type Gate = Arc<dyn Fn(&Target) -> Result<Option<Key>, Fault> + Send + Sync>
 #[derive(Clone, Copy, Debug)]
 pub struct Times {
     pub connect: Duration,
-    /// between two words of an answer
+    /// between two words of an answer; an own server is asked after it whether it is still there
     pub silence: Duration,
 }
 
@@ -86,7 +89,7 @@ impl Remote {
             crate::service::Form::Chat => "/chat/completions",
             crate::service::Form::Messages => "/messages",
         };
-        let call = http::Call { url: self.target.address.at(path), headers: wire::headers(self.target.service, key.as_ref()), body: Some(body.to_string()), local: self.target.address.local() };
+        let call = http::Call { url: self.target.address.at(path), headers: wire::headers(self.target.service, key.as_ref()), body: Some(body.to_string()), local: self.target.address.local(), alive: (self.target.service == Service::Own).then(|| self.target.address.at("/models")) };
         let mut answer = wire::Answer::new(self.row().form);
         let refusal = http::run(call, self.times, &self.stop, &mut |said| match said {
             http::Said::Line(l) => {
@@ -121,6 +124,14 @@ impl Model for Remote {
 
     fn context(&self) -> usize {
         self.target.context
+    }
+
+    fn places(&self) -> usize {
+        self.target.places
+    }
+
+    fn apart(&self) -> bool {
+        self.target.service == Service::Own
     }
 
     fn ask(&self, q: &Question, heard: &(dyn Fn(Heard) + Sync)) -> Result<String, Error> {

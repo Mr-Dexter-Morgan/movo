@@ -2268,12 +2268,12 @@ fn main() {
                 w(|ui| ui.global::<SummaryServer>().invoke_check());
                 w(|ui| {
                     let g = ui.global::<SummaryServer>();
-                    g.set_picked(2);
+                    g.invoke_pick("".into());
                     g.set_address("https://a.example/v1".into());
                     g.invoke_check();
                 });
                 let said = asked.borrow().clone();
-                ok(said.len() == 2 && said[0].contains("Found(0)") && said[1].contains("Address(\"https://a.example/v1\")"), &format!("one found, then another address: {said:?}"));
+                ok(said.len() == 2 && said[0].contains("Address(\"http://127.0.0.1:1234/v1\")") && said[1].contains("Address(\"https://a.example/v1\")"), &format!("one found, then another address: {said:?}"));
             }
             192 => {
                 shot("models-server-address");
@@ -2285,38 +2285,69 @@ fn main() {
             }
             196 => {
                 shot("models-server-own");
+                settings_window::summary_server(ServerView { found: None, busy: ServerBusy::Finding, ..own_connected() });
+                w(|ui| ui.global::<SummaryServer>().invoke_edit());
+            }
+            198 => {
+                settings_window::summary_server(own_connected());
+                asked.borrow_mut().clear();
+                w(|ui| {
+                    let g = ui.global::<SummaryServer>();
+                    g.set_key("sk-Marker".into());
+                    g.invoke_check();
+                });
+                let said = asked.borrow().clone();
+                ok(said.len() == 1 && said[0].contains("Address(\"https://a.example/v1\")"), &format!("«Змінити» stays on the connected server when the search ends, and the key goes there: {said:?}"));
+            }
+            200 => {
+                shot("models-server-change");
+                settings_window::summary_server(many_models());
+            }
+            202 => click(775.0, 235.0),
+            204 => {
+                shot("models-server-models");
+                keys(&["S", "o", "n", "n", "e", "t"]);
+            }
+            206 => {
+                shot("models-server-models-search");
+                asked.borrow_mut().clear();
+                click(775.0, 310.0);
+                ok(asked.borrow().last() == Some(&format!("server {:?}", ServerAction::Model(SONNET))), &format!("what is typed narrows the list, a click takes the one that is left: {:?}", asked.borrow()));
+            }
+            208 => {
+                ok(w(|ui| ui.global::<SummaryServer>().get_model()) == Some(SONNET as i32), "the list closes with the model chosen");
                 w(|ui| ui.set_page(0));
                 settings_window::summary(summary_view(SummaryState::None, 0));
                 settings_window::server_question(ServerQuestion { of: "a names:false".into(), name: "OpenAI".into(), names: false, passes: false });
             }
-            198 => {
+            210 => {
                 shot("record-summary-ask");
                 asked.borrow_mut().clear();
                 keys(&[&key(Key::Escape)]);
                 ok(w(|ui| ui.global::<SummaryServer>().get_asking()) == Some(false) && asked.borrow().is_empty(), "Esc sends nothing");
                 settings_window::server_question(ServerQuestion { of: "b".into(), name: "WR LLM Aggregator".into(), names: true, passes: true });
             }
-            200 => {
+            212 => {
                 shot("record-summary-ask-passes");
                 w(|ui| ui.global::<SummaryServer>().invoke_agree());
                 ok(asked.borrow().last() == Some(&format!("server {:?}", ServerAction::Agree("b".into()))), "the yes is for what was asked");
                 w(|ui| ui.global::<SummaryServer>().set_asking(false));
                 settings_window::summary(SummaryView { by: "OpenAI".into(), ..summary_view(SummaryState::Ready { outdated: false, same: false }, 4) });
             }
-            202 => {
+            214 => {
                 shot("record-summary-by-server");
                 settings_window::summary(summary_view(SummaryState::ServerFailed(texts::trf("{} не приймає ключ. Перевірте його в налаштуваннях сервера.", &[&"OpenAI"])), 0));
             }
-            204 => {
+            216 => {
                 shot("record-summary-server-failed");
                 settings_window::record_page(None);
                 w(|ui| ui.set_records_settings(true));
             }
-            206 => {
+            218 => {
                 shot("records-settings-no-summaries");
                 settings_window::close();
             }
-            208 => {
+            220 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });
@@ -2371,9 +2402,23 @@ fn cloud_server() -> ServerView {
     }
 }
 
+/// An own server elsewhere is connected, and two run on this PC.
+fn own_connected() -> ServerView {
+    ServerView { connected: Some(OWN_TAB), name: "a.example".into(), address: "https://a.example/v1".into(), has_key: true, models: vec!["m".into()], model: Some(0), ..own_servers(true) }
+}
+
+/// The place of the only Sonnet in `many_models`.
+const SONNET: usize = 240;
+
+/// OpenRouter with as many models as it has.
+fn many_models() -> ServerView {
+    let models = (0..300).map(|i| if i == SONNET { "Anthropic: Claude Sonnet 5.6".into() } else { format!("{}: Model {i}", ["OpenAI", "Google", "Qwen", "Mistral"][i % 4]) }).collect();
+    ServerView { connected: Some(2), name: "OpenRouter".into(), has_key: true, models, model: Some(2), hide_names: true, done: true, ..Default::default() }
+}
+
 /// The search is over: two servers on this PC, or none.
 fn own_servers(some: bool) -> ServerView {
-    let row = |name: &str, port: u16, n: usize| (name.to_string(), texts::trf("порт {} · моделей: {}", &[&port, &n]));
+    let row = |name: &str, port: u16, n: usize| (format!("http://127.0.0.1:{port}/v1"), name.to_string(), texts::trf("порт {} · моделей: {}", &[&port, &n]));
     let found = if some { vec![row("LM Studio", 1234, 3), row("Ollama", 11434, 1)] } else { vec![] };
     ServerView { hide_names: true, find: true, ports: PORTS.into(), found: Some(found), ..Default::default() }
 }

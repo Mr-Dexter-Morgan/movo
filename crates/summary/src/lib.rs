@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 pub use address::{Address, BadAddress};
 pub use ask::{Heard, Model, Question};
 pub use key::Key;
-pub use make::{Shown, Step, make};
+pub use make::{Shown, Step, make, smaller};
 pub use rules::Rules;
 pub use service::Service;
 pub use talk::Talk;
@@ -58,8 +58,12 @@ pub enum Fault {
     /// too many questions, or the money is spent (402, 429)
     Limit,
     NoModel,
-    /// not reached, or said nothing for too long
+    /// not reached
     Offline,
+    /// reached, but it said nothing for too long
+    Slow,
+    /// another program answers there now, or its model does not stay on this PC any more
+    Changed,
     /// it answers, but cannot work now (5xx)
     Down,
     /// it stopped in the middle of the answer

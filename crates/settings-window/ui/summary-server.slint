@@ -7,6 +7,7 @@ import { Btn, Choice, Toggle } from "controls.slint";
 import { Dialog } from "dialog.slint";
 
 export struct FoundServer {
+    address: string,
     name: string,
     note: string,
 }
@@ -20,6 +21,7 @@ export global SummaryServer {
     in property <bool> connected;
     // as the user knows it
     in property <string> name;
+    in property <string> connected-address;
     in property <bool> has-key;
     in property <[string]> models;
     in-out property <int> model: -1;
@@ -35,8 +37,10 @@ export global SummaryServer {
     in property <bool> searched;
     in-out property <bool> find: true;
     in-out property <string> ports;
-    // what is typed: the place in `found`, its length: another address
-    in-out property <int> picked;
+    // the address of one of `found`; "": the one typed
+    in-out property <string> picked;
+    // by the user, or it is what is connected: a search does not move it
+    in-out property <bool> chosen;
     in-out property <string> address;
     in-out property <string> key;
     // the form shows though a server is connected: another key or address
@@ -57,9 +61,11 @@ export global SummaryServer {
     callback ports-typed(string);
     callback usual-ports();
     callback agree();
-    public function edit() {
-        self.key = "";
-        self.editing = true;
+    // the form again, on what is connected
+    callback edit();
+    public function pick(address: string) {
+        self.picked = address;
+        self.chosen = true;
     }
 }
 
@@ -169,7 +175,7 @@ component NamesField inherits Field {
 
 // the user's own server: those found on this PC, or an address
 component OwnForm inherits VerticalLayout {
-    property <bool> other: SummaryServer.picked >= SummaryServer.found.length;
+    property <bool> other: SummaryServer.picked == "";
     property <bool> free: SummaryServer.busy != 1;
     spacing: 4px;
     HorizontalLayout {
@@ -193,19 +199,19 @@ component OwnForm inherits VerticalLayout {
         color: Palette.foreground.with-alpha(0.75);
         accessible-role: text;
     }
-    for f[i] in SummaryServer.found: Found {
+    for f in SummaryServer.found: Found {
         name: f.name;
         note: f.note;
         enabled: root.free;
-        on: SummaryServer.picked == i;
-        clicked => { SummaryServer.picked = i; }
+        on: SummaryServer.picked == f.address;
+        clicked => { SummaryServer.pick(f.address); }
     }
     Found {
         name: @tr("Інша адреса");
         note: @tr("в мережі або в інтернеті");
         enabled: root.free;
         on: root.other;
-        clicked => { SummaryServer.picked = SummaryServer.found.length; }
+        clicked => { SummaryServer.pick(""); }
     }
     // unfolds under «Інша адреса»
     Rectangle {
@@ -361,13 +367,15 @@ export component ServerPane inherits VerticalLayout {
         if !root.ready: Btn {
             primary: true;
             text: root.own ? @tr("Під’єднати") : @tr("Перевірити й зберегти");
-            enabled: SummaryServer.busy != 1 && (root.own || SummaryServer.key != "") && !(root.own && SummaryServer.picked >= SummaryServer.found.length && SummaryServer.address == "");
+            enabled: SummaryServer.busy != 1 && (root.own || SummaryServer.key != "") && !(root.own && SummaryServer.picked == "" && SummaryServer.address == "");
             clicked => { SummaryServer.check(); }
         }
         if SummaryServer.editing: Btn {
             text: @tr("Скасувати");
             clicked => {
                 SummaryServer.key = "";
+                SummaryServer.address = "";
+                SummaryServer.chosen = false;
                 SummaryServer.editing = false;
             }
         }

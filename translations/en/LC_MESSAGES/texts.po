@@ -964,6 +964,15 @@ msgstr "{} does not answer. Check that it is running. The text of the conversati
 msgid "{} не відповідає. Перевірте з’єднання з інтернетом. Текст розмови цілий."
 msgstr "{} does not answer. Check your internet connection. The text of the conversation is intact."
 
+msgid "{} надто довго не відповідає. Спробуйте пізніше. Текст розмови цілий."
+msgstr "{} is taking too long to answer. Try again later. The text of the conversation is intact."
+
+msgid "Замість {} тепер відповідає інша програма, або модель працює вже не на цьому комп’ютері. Текст не надіслано. Спробуйте ще раз, і Movo запитає, чи надсилати його."
+msgstr "Another program now answers in place of {}, or the model no longer runs on this computer. The text was not sent. Try again and Movo will ask whether to send it."
+
+msgid "не відповідає"
+msgstr "does not answer"
+
 msgid "{} зараз не працює. Спробуйте пізніше."
 msgstr "{} is not working right now. Try later."
 

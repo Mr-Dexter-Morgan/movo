@@ -7,7 +7,7 @@ use summary::{Edit, Error, Fault, Part, Point, Shown, Step, Summary, Talk};
 use texts::{tr, trf};
 
 use crate::records_ui::key;
-use crate::summaries::{self, Stage};
+use crate::summaries::{self, Failure, Stage};
 use crate::{summary_model, summary_server};
 
 /// `stage`: where the summary asked for is; `model`: one that writes summaries is there.
@@ -31,7 +31,7 @@ pub fn view(r: &Record, stage: Option<Stage>, model: bool) -> SummaryView {
     v.by = old.as_ref().map_or(String::new(), |s| s.by.clone());
     v.lines = old.as_ref().map_or(vec![], |s| lines(s, &talk));
     v.state = match stage {
-        Some(Stage::Failed(e @ Error::Server(_))) => SummaryState::ServerFailed(problem(&e)),
+        Some(Stage::Failed(e @ Failure { why: Error::Server(_), .. })) => SummaryState::ServerFailed(problem(&e)),
         Some(Stage::Failed(e)) => SummaryState::Failed(problem(&e)),
         Some(s @ (Stage::Waiting | Stage::Starting | Stage::Working(_) | Stage::NoRoomYet)) => {
             if let (None, Stage::Working(w)) = (&old, &s) {
@@ -99,6 +99,8 @@ pub(crate) fn fault(f: Fault, name: &str, local: bool) -> String {
         Fault::NoModel => trf("У {} немає вибраної моделі. Виберіть іншу в налаштуваннях сервера.", &[&name]),
         Fault::Offline if local => trf("{} не відповідає. Перевірте, чи його запущено. Текст розмови цілий.", &[&name]),
         Fault::Offline => trf("{} не відповідає. Перевірте з’єднання з інтернетом. Текст розмови цілий.", &[&name]),
+        Fault::Slow => trf("{} надто довго не відповідає. Спробуйте пізніше. Текст розмови цілий.", &[&name]),
+        Fault::Changed => trf("Замість {} тепер відповідає інша програма, або модель працює вже не на цьому комп’ютері. Текст не надіслано. Спробуйте ще раз, і Movo запитає, чи надсилати його.", &[&name]),
         Fault::Down => trf("{} зараз не працює. Спробуйте пізніше.", &[&name]),
         Fault::Cut => tr("Відповідь обірвалася. Спробуйте ще раз.").into(),
         Fault::Declined => tr("Модель відмовилася робити підсумок цієї розмови. Виберіть іншу модель.").into(),
@@ -110,22 +112,23 @@ pub(crate) fn fault(f: Fault, name: &str, local: bool) -> String {
 }
 
 /// Why there is no summary and what can be done.
-pub(crate) fn problem(e: &Error) -> String {
+pub(crate) fn problem(e: &Failure) -> String {
     let gb = |mb: u64| {
         let s = format!("{:.1}", mb as f64 / 1024.0);
         if texts::current() == texts::Lang::Uk { s.replace('.', ",") } else { s }
     };
-    match e {
+    match &e.why {
         Error::NoRoom { needed_mb, free_mb: Some(free) } => {
             trf("Замало вільної відеопам’яті: потрібно {} ГБ, вільно {} ГБ. Закрийте гру чи іншу важку програму.", &[&gb(*needed_mb), &gb(*free)])
         }
         Error::NoRoom { needed_mb, free_mb: None } => trf("Для підсумків потрібна відеокарта, у якої вільно {} ГБ пам’яті.", &[&gb(*needed_mb)]),
         Error::Server(f) => {
-            let t = summary_server::now().target();
-            if (*f, t.is_some()) == (Fault::NotConnected, true) {
+            // it had one when it began
+            if (*f, e.server.is_some()) == (Fault::NotConnected, true) {
                 return tr("Налаштування сервера змінилися. Спробуйте ще раз.").into();
             }
-            fault(*f, t.as_ref().map_or(tr("Сервер"), |t| &t.name), t.as_ref().is_some_and(|t| t.address.local()))
+            let (name, local) = e.server.as_ref().map_or((tr("Сервер"), false), |(n, l)| (n, *l));
+            fault(*f, name, local)
         }
         _ => tr("Підсумок не вдався. Текст розмови цілий, спробуйте ще раз.").into(),
     }
@@ -295,6 +298,30 @@ mod tests {
     }
 
     #[test]
+    fn a_failure_names_the_server_it_came_from() {
+        let (d, r) = record("whose", State::Done);
+        let mut s = summary_server::ServerSettings::default();
+        let m = summary::remote::models::Listed { id: "m".into(), name: "m".into(), context: None, output: None, stays: false };
+        s.connect(summary::Service::Claude, None, &summary::remote::models::Models::of(summary::remote::models::Engine::Unknown, vec![m.clone()]));
+        s.choose(&m);
+        summary_server::set(&s);
+        assert_eq!(summary_server::now().target().unwrap().name, "Claude");
+        for (why, server, want) in [
+            (Fault::Limit, ("OpenAI", false), "OpenAI не приймає запит"),
+            (Fault::Offline, ("Ollama", true), "Ollama не відповідає. Перевірте, чи його запущено"),
+            (Fault::Slow, ("Google", false), "Google надто довго"),
+            (Fault::NotConnected, ("OpenAI", false), "Налаштування сервера змінилися"),
+        ] {
+            let f = Failure { why: why.into(), server: Some((server.0.into(), server.1)) };
+            let SummaryState::ServerFailed(t) = view(&r, Some(Stage::Failed(f)), true).state else { panic!("{why:?}") };
+            assert!(t.starts_with(want) && !t.contains("Claude"), "{t}");
+        }
+        let none = Failure { why: Fault::NotConnected.into(), server: None };
+        assert_eq!(problem(&none), "Сервер для підсумків не під’єднано.");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
     fn work_shows_what_there_is_already_and_an_unfinished_record_shows_nothing() {
         let (d, r) = record("work", State::Done);
         let s = Stage::Working(Shown { step: Step::Writing, percent: Some(40), so_far: some() });
@@ -302,7 +329,7 @@ mod tests {
         assert!(matches!(v.state, SummaryState::Working { percent: Some(40), .. }) && v.lines.len() == 4);
         assert!(matches!(view(&r, Some(Stage::Waiting), true).state, SummaryState::Working { percent: None, .. }));
         let no_room = Error::NoRoom { needed_mb: 3584, free_mb: Some(1229) };
-        assert!(matches!(view(&r, Some(Stage::Failed(no_room)), true).state, SummaryState::Failed(t) if t.contains("3,5") && t.contains("1,2")));
+        assert!(matches!(view(&r, Some(Stage::Failed(no_room.into())), true).state, SummaryState::Failed(t) if t.contains("3,5") && t.contains("1,2")));
         std::fs::remove_dir_all(d).unwrap();
         let (d, r) = record("busy", State::Processing);
         assert_eq!(view(&r, Some(s), true).state, SummaryState::Hidden);

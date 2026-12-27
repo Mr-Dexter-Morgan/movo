@@ -28,6 +28,14 @@ pub trait Model: Sync {
     }
     /// tokens a question and its answer may take together
     fn context(&self) -> usize;
+    /// questions to ask side by side
+    fn places(&self) -> usize {
+        crate::make::TOGETHER
+    }
+    /// those asked side by side do not share the context
+    fn apart(&self) -> bool {
+        false
+    }
     fn ask(&self, q: &Question, heard: &(dyn Fn(Heard) + Sync)) -> Result<String, Error>;
 }
 

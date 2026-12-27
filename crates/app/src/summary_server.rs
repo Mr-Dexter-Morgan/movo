@@ -18,6 +18,14 @@ pub struct Chosen {
     pub id: String,
     pub context: Option<usize>,
     pub output: Option<usize>,
+    /// it ran in the program itself when it was last looked at (`Listed::stays`)
+    pub stays: bool,
+}
+
+impl Chosen {
+    fn of(m: &Listed) -> Chosen {
+        Chosen { id: m.id.clone(), context: m.context, output: m.output, stays: m.stays }
+    }
 }
 
 /// What the user agreed to: texts of records go to this origin.
@@ -84,7 +92,7 @@ impl ServerSettings {
         for service in Service::ALL {
             let m = &v["models"][service.id()];
             if let Some(id) = text(&m["id"]).filter(|i| !i.is_empty() && i.chars().count() <= MODEL) {
-                s.models.insert(service, Chosen { id, context: size(&m["context"]), output: size(&m["output"]) });
+                s.models.insert(service, Chosen { id, context: size(&m["context"]), output: size(&m["output"]), stays: m["stays"] == true });
             }
         }
         s.hide_names = v["hide_names"].as_bool().unwrap_or(true);
@@ -99,7 +107,7 @@ impl ServerSettings {
 
     pub fn to_json(&self) -> Value {
         let mut m = self.doc.clone();
-        let models: Map<String, Value> = self.models.iter().map(|(s, c)| (s.id().into(), json!({ "id": c.id, "context": c.context, "output": c.output }))).collect();
+        let models: Map<String, Value> = self.models.iter().map(|(s, c)| (s.id().into(), json!({ "id": c.id, "context": c.context, "output": c.output, "stays": c.stays }))).collect();
         let known = [
             ("v", json!(1)),
             ("service", json!(self.service.map(Service::id))),
@@ -142,12 +150,12 @@ impl ServerSettings {
         let address = self.place(service)?;
         let m = self.models.get(&service)?;
         let name = service.name().or_else(|| self.engine.name()).map_or_else(|| address.host(), str::to_string);
-        Some(Target { service, name, address, model: m.id.clone(), context: m.context.unwrap_or(service.usual_context()), output: m.output })
+        Some(Target { service, name, address, model: m.id.clone(), context: m.context.unwrap_or(service.usual_context()), output: m.output, places: service.usual_places() })
     }
 
     /// The server is a program on this PC that sends nothing on.
     pub fn stays(&self) -> bool {
-        self.target().is_some_and(|t| t.service == Service::Own && t.address.local() && self.engine.keeps(&t.model))
+        self.target().is_some_and(|t| t.service == Service::Own && t.address.local()) && self.models.get(&Service::Own).is_some_and(|m| m.stays)
     }
 
     /// The server gets «Мовець 1» in place of names.
@@ -181,10 +189,29 @@ impl ServerSettings {
 
     pub fn choose(&mut self, m: &Listed) {
         let Some(s) = self.service else { return };
-        self.models.insert(s, Chosen { id: m.id.clone(), context: m.context, output: m.output });
+        self.models.insert(s, Chosen::of(m));
         if self.stays() && !self.agreed() {
             self.agree();
         }
+    }
+
+    /// What the connected own server says of itself now, asked by the page or before a summary; true: it is not what it
+    /// was. A yes given because the text stays here ends with that.
+    pub fn seen(&mut self, found: &Models) -> bool {
+        let before = self.clone();
+        if self.service == Some(Service::Own) {
+            self.engine = found.engine;
+            if let Some(c) = self.models.get_mut(&Service::Own) {
+                *c = match found.models.iter().find(|m| m.id == c.id) {
+                    Some(m) => Chosen::of(m),
+                    None => Chosen { stays: false, ..c.clone() },
+                };
+            }
+            if self.consent.as_ref().is_some_and(|c| c.local) && (self.engine != before.engine || !self.stays()) {
+                self.consent = None;
+            }
+        }
+        *self != before
     }
 
     /// Back to nothing connected; what the user prefers stays.
@@ -205,6 +232,21 @@ pub fn set(s: &ServerSettings) {
 
 pub fn now() -> ServerSettings {
     NOW.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+}
+
+type Seen = Box<dyn Fn(Address, Models) + Send>;
+
+static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+
+/// `f` hears what an own server turned out to be before a summary, when it is not what it was.
+pub fn on_seen(f: impl Fn(Address, Models) + Send + 'static) {
+    *SEEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f));
+}
+
+pub fn tell_seen(t: &Target, m: Models) {
+    if let Some(f) = SEEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        f(t.address.clone(), m);
+    }
 }
 
 /// Whether this may be sent to `t`, and the key for it. `hidden`: the names are not in it.
@@ -230,8 +272,10 @@ pub fn gate(now: impl Fn() -> ServerSettings + Send + Sync + 'static, keys: Keys
 mod tests {
     use super::*;
 
+    /// Of a known program; a model whose name ends in «cloud» runs elsewhere.
     fn found(engine: Engine, ids: &[&str]) -> Models {
-        Models { engine, models: ids.iter().map(|i| Listed { id: i.to_string(), name: i.to_string(), context: Some(1000), output: None }).collect() }
+        let known = !matches!(engine, Engine::Aggregator | Engine::Unknown);
+        Models::of(engine, ids.iter().map(|i| Listed { id: i.to_string(), name: i.to_string(), context: Some(1000), output: None, stays: known && !i.ends_with("cloud") }).collect())
     }
 
     fn own(address: &str, engine: Engine, model: &str) -> ServerSettings {
@@ -306,6 +350,29 @@ mod tests {
         assert!(!own("https://a.com", Engine::Ollama, "m").agreed(), "not on this PC");
         home.disconnect();
         assert!(home.target().is_none() && home.consent.is_none() && home.models.is_empty());
+    }
+
+    #[test]
+    fn a_yes_for_what_stays_here_ends_when_it_does_not() {
+        for (what, now, holds, stays) in [
+            ("the same", found(Engine::Ollama, &["q", "x"]), true, true),
+            ("another program that keeps it", found(Engine::LmStudio, &["q"]), false, true),
+            ("an aggregator", found(Engine::Aggregator, &["q"]), false, false),
+            ("nobody known", found(Engine::Unknown, &["q"]), false, false),
+            ("without the model", found(Engine::Ollama, &["x"]), false, false),
+        ] {
+            let mut s = own("http://127.0.0.1:11434", Engine::Ollama, "q");
+            s.seen(&now);
+            assert_eq!((s.agreed(), s.stays(), !s.hides()), (holds, stays, stays), "{what}");
+            assert_eq!(s.consent.is_some(), holds, "{what}: it does not come back with the program");
+            // asked and agreed to anew, it is a yes for whatever is there
+            s.agree();
+            assert!(s.agreed() && !s.seen(&now), "{what}");
+        }
+        let mut wide = own("http://127.0.0.1:4000", Engine::Aggregator, "q");
+        wide.agree();
+        wide.seen(&found(Engine::Unknown, &["q"]));
+        assert!(wide.agreed(), "it was said that the text may go on");
     }
 
     #[test]

@@ -16,7 +16,7 @@ fn path(s: Service) -> &'static str {
 }
 
 fn target(s: Service, stand: &Stand, model: &str) -> Target {
-    Target { service: s, name: s.name().unwrap_or("LM Studio").into(), address: stand.address(path(s)), model: model.into(), context: 100_000, output: None }
+    Target { service: s, name: s.name().unwrap_or("LM Studio").into(), address: stand.address(path(s)), model: model.into(), context: 100_000, output: None, places: 4 }
 }
 
 fn question() -> Question {
@@ -124,7 +124,7 @@ fn a_bad_answer_is_a_failure_and_never_asked_for_again() {
             (Reply { location: Some(to.clone()), ..Reply::json(307, "") }, Fault::Moved),
             (Reply { cut: true, ..Reply::stream(cut.clone()) }, Fault::Cut),
             (Reply::stream(cut.clone()), Fault::Cut),
-            (Reply { hold: true, ..Reply::stream(cut) }, Fault::Offline),
+            (Reply { hold: true, ..Reply::stream(cut) }, Fault::Slow),
             (Reply::json(200, "<html>"), Fault::Unreadable),
             (stream(s, "sorry, no"), Fault::Unreadable),
             (stream(s, &json!({ "about": "x".repeat(2 << 20) }).to_string()), Fault::Unreadable),
@@ -142,7 +142,7 @@ fn a_bad_answer_is_a_failure_and_never_asked_for_again() {
     }
     assert!(elsewhere.seen().is_empty(), "a redirect is not followed");
     let gone = Stand::new(|_| Reply::json(200, "")).address("/v1");
-    let t = Target { service: Service::Own, name: String::new(), address: gone, model: "m".into(), context: 1, output: None };
+    let t = Target { service: Service::Own, name: String::new(), address: gone, model: "m".into(), context: 1, output: None, places: 1 };
     assert_eq!(ask(t, &Arc::default()), Err(Fault::Offline.into()));
 }
 
@@ -212,7 +212,7 @@ fn the_gate_is_asked_before_every_request() {
 
 #[test]
 fn the_answer_has_room_but_not_more_than_the_model_has() {
-    let of = |context, output| Remote::new(Target { service: Service::Own, name: String::new(), address: Address::parse("localhost:1").unwrap(), model: String::new(), context, output }, Arc::new(|_| Ok(None)), Arc::default(), quick()).limit(&Question { system: "x".repeat(8000), user: "y".repeat(8000), schema: Value::Null, max_tokens: 3000 });
+    let of = |context, output| Remote::new(Target { service: Service::Own, name: String::new(), address: Address::parse("localhost:1").unwrap(), model: String::new(), context, output, places: 1 }, Arc::new(|_| Ok(None)), Arc::default(), quick()).limit(&Question { system: "x".repeat(8000), user: "y".repeat(8000), schema: Value::Null, max_tokens: 3000 });
     assert_eq!([of(100_000, None), of(100_000, Some(16_384)), of(20_000, None), of(9_000, None)], [19_000, 16_384, 12_000, 3_000]);
 }
 
@@ -228,7 +228,7 @@ fn the_models_of_each_service_are_listed() {
             _ => r#"{"data":[{"id":"gpt-9"},{"id":"gpt-9-audio"},{"id":"o9-mini","owned_by":"library"},{"id":"text-embedding-1"},{"id":"a/b","name":"B","context_length":7,"supported_parameters":["structured_outputs"],"top_provider":{"max_completion_tokens":3}}]}"#,
         })
     };
-    let one = |id: &str, name: &str, context, output| models::Listed { id: id.into(), name: name.into(), context, output };
+    let one = |id: &str, name: &str, context, output| models::Listed { id: id.into(), name: name.into(), context, output, stays: false };
     for (s, want, asked) in [
         (Service::OpenAi, vec![one("gpt-9", "gpt-9", None, None), one("o9-mini", "o9-mini", None, None)], 1),
         (Service::Google, vec![one("gemini-9", "Gemini 9", Some(1000), Some(50)), one("gemma-9", "gemma-9", None, None)], 2),
@@ -248,32 +248,143 @@ fn the_models_of_each_service_are_listed() {
     assert_eq!((m.engine, m.models.len()), (Engine::Ollama, 4));
 }
 
+/// Own servers told apart: the words of the list, the answer only the program gives, and what it says of the model.
+#[test]
+fn only_a_program_that_proves_itself_keeps_the_text() {
+    const OURS: &str = "м \"1\"\\:4b";
+    let rows = |owner: &str| json!({ "data": [{ "id": OURS, "owned_by": owner }, { "id": "other", "owned_by": owner }] });
+    let with = |second: Value| json!({ "data": [{ "id": OURS, "owned_by": "library" }, second] });
+    let (llama, tags) = (json!({ "default_generation_settings": { "n_ctx": 9 }, "total_slots": 1 }), |more: Value| {
+        let mut m = json!({ "name": OURS, "digest": "a1" });
+        m.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        json!({ "models": [m] })
+    });
+    let lm = json!({ "data": [{ "id": OURS, "state": "not-loaded" }] });
+    /// (what, its list, the path only it answers, the answer, (the program, whether the model stays))
+    type Case = (&'static str, Value, &'static str, Value, (Engine, bool));
+    let cases: Vec<Case> = vec![
+        ("llama.cpp", rows("llamacpp"), "/props", llama.clone(), (Engine::LlamaCpp, true)),
+        ("llama.cpp with many models", rows("llamacpp"), "/props", json!({ "role": "router", "default_generation_settings": { "n_ctx": 0 } }), (Engine::LlamaCpp, true)),
+        ("LM Studio", rows("organization_owner"), "/api/v0/models", lm.clone(), (Engine::LmStudio, true)),
+        ("Ollama", rows("library"), "/api/tags", tags(json!({})), (Engine::Ollama, true)),
+        ("KoboldCpp", rows("koboldcpp"), "/api/extra/version", json!({ "result": "KoboldCpp" }), (Engine::KoboldCpp, true)),
+        ("vLLM", rows("vllm"), "/version", json!({ "version": "1" }), (Engine::Vllm, true)),
+        ("text-generation-webui", rows("user"), "/v1/internal/model/info", json!({ "model_name": "x" }), (Engine::TextGen, true)),
+        ("words of llama.cpp copied", rows("llamacpp"), "/", llama, (Engine::LlamaCpp, false)),
+        ("words of LM Studio copied", rows("organization_owner"), "/", lm, (Engine::LmStudio, false)),
+        ("words of Ollama copied", rows("library"), "/api/version", json!({ "version": "0.7.0" }), (Engine::Ollama, false)),
+        ("words of KoboldCpp copied", rows("koboldcpp"), "/api/extra/version", json!({ "result": "Other" }), (Engine::KoboldCpp, false)),
+        ("words of vLLM copied", rows("vllm"), "/", json!({}), (Engine::Vllm, false)),
+        ("words of text-generation-webui copied", rows("user"), "/", json!({}), (Engine::TextGen, false)),
+        ("Ollama without this model", rows("library"), "/api/tags", json!({ "models": [{ "name": "other", "digest": "b" }] }), (Engine::Ollama, false)),
+        ("LM Studio without this model", rows("organization_owner"), "/api/v0/models", json!({ "data": [] }), (Engine::LmStudio, false)),
+        ("Ollama, the model of a cloud", rows("library"), "/api/tags", tags(json!({ "remote_host": "https://a.com:443" })), (Engine::Ollama, false)),
+        ("a row of another owner", with(json!({ "id": "x", "owned_by": "api.b.com" })), "/api/tags", tags(json!({})), (Engine::Ollama, false)),
+        ("a row of another program", with(json!({ "id": "x", "owned_by": "vllm" })), "/api/tags", tags(json!({})), (Engine::Ollama, false)),
+        ("a row of nobody", with(json!({ "id": "x" })), "/api/tags", tags(json!({})), (Engine::Ollama, false)),
+        ("an aggregator's row", with(json!({ "id": "x", "owned_by": "library", "local": true })), "/api/tags", tags(json!({})), (Engine::Aggregator, false)),
+        ("nobody known", rows("me"), "/", json!({}), (Engine::Unknown, false)),
+    ];
+    for (what, list, path, sign, want) in cases {
+        let stand = Stand::new(move |s| match s.path.as_str() {
+            "/v1/models" => Reply::json(200, &list.to_string()),
+            p if p == path => Reply::json(200, &sign.to_string()),
+            _ => Reply::json(404, "{}"),
+        });
+        let m = models(Service::Own, &stand.address("/v1"), None, &AtomicBool::new(false)).unwrap();
+        assert_eq!((m.engine, m.models[0].stays), want, "{what}");
+        assert!(stand.seen().len() <= 2 && stand.seen().iter().all(|s| s.method == "GET"), "{what}");
+    }
+}
+
+/// What each program says of the model's size: loaded, loaded only when asked, never.
 #[test]
 fn an_own_server_tells_the_context_it_has_now() {
-    let loaded = AtomicBool::new(false);
-    let stand = Stand::new(move |s| {
-        Reply::json(200, match s.path.as_str() {
-            "/props" => r#"{"default_generation_settings":{"n_ctx":4096}}"#,
-            "/api/v0/models" => r#"{"data":[{"id":"x","loaded_context_length":1},{"id":"m","loaded_context_length":8192}]}"#,
-            "/api/v1/config/max_context_length" => r#"{"value":2048}"#,
-            "/api/generate" => {
-                assert_eq!(s.json(), json!({ "model": "m", "stream": false }));
-                loaded.store(true, Ordering::SeqCst);
+    for loads in [true, false] {
+        let loaded = AtomicBool::new(false);
+        let stand = Stand::new(move |s| {
+            let there = loaded.load(Ordering::SeqCst);
+            let load = |s: &Seen| {
+                assert!(s.body.len() < 100 && s.json()["model"] == "м/1", "{}", s.body);
+                loaded.store(loads, Ordering::SeqCst);
                 "{}"
+            };
+            Reply::json(200, match s.path.as_str() {
+                "/props?model=%D0%BC%2F1" => r#"{"default_generation_settings":{"n_ctx":4096},"total_slots":9}"#,
+                "/api/v0/models" if there => r#"{"data":[{"id":"x","loaded_context_length":1},{"id":"м/1","loaded_context_length":8192}]}"#,
+                "/api/v0/models" => r#"{"data":[{"id":"м/1","max_context_length":99999}]}"#,
+                "/api/v1/models" => r#"{"models":[{"key":"м/1","max_context_length":99999,"loaded_instances":[]}]}"#,
+                "/api/v1/config/max_context_length" => r#"{"value":2048}"#,
+                "/api/generate" | "/v1/chat/completions" => load(s),
+                "/api/ps" if there => r#"{"models":[{"name":"м/1:latest","context_length":6000}]}"#,
+                _ => r#"{"models":[]}"#,
+            })
+        });
+        let t = target(Service::Own, &stand, "м/1");
+        let get = |e| own::ready(&t, e, None, None, quick(), &AtomicBool::new(false)).map(|r| (r.context, r.places)).unwrap();
+        assert_eq!([Engine::LlamaCpp, Engine::KoboldCpp, Engine::Vllm].map(get), [(Some(4096), 4), (Some(2048), 1), (None, 1)]);
+        assert_eq!(get(Engine::LmStudio), (loads.then_some(8192), 1), "loads {loads}");
+        let ollama = Stand::new({
+            let loaded = AtomicBool::new(false);
+            move |s| match s.path.as_str() {
+                "/api/generate" => {
+                    // longer than the silence below
+                    std::thread::sleep(Duration::from_millis(1500));
+                    loaded.store(loads, Ordering::SeqCst);
+                    Reply::json(200, "{}")
+                }
+                _ if loaded.load(Ordering::SeqCst) => Reply::json(200, r#"{"models":[{"name":"м/1:latest","context_length":6000}]}"#),
+                _ => Reply::json(200, r#"{"models":[]}"#),
             }
-            "/api/ps" if loaded.load(Ordering::SeqCst) => r#"{"models":[{"name":"m:latest","context_length":6000}]}"#,
-            _ => r#"{"models":[]}"#,
-        })
-    });
-    let t = target(Service::Own, &stand, "m");
-    let get = |e| models::context(&t, e, None, &AtomicBool::new(false)).unwrap();
-    assert_eq!([Engine::LlamaCpp, Engine::LmStudio, Engine::KoboldCpp, Engine::Ollama, Engine::Vllm].map(get), [Some(4096), Some(8192), Some(2048), Some(6000), None]);
-    assert_eq!(stand.seen().len(), 6);
+        });
+        let r = own::ready(&target(Service::Own, &ollama, "м/1"), Engine::Ollama, None, None, Times { silence: Duration::from_millis(400), ..quick() }, &AtomicBool::new(false)).unwrap();
+        let asked = ollama.seen().iter().filter(|q| q.path != "/v1/models").count();
+        assert_eq!((r.context, r.places, asked), (loads.then_some(6000), 1, 3), "loads {loads}");
+    }
+}
+
+/// Silent for long: a service has failed, an own server that is still there works on; one that is gone does not.
+#[test]
+fn silence_ends_a_service_and_an_own_server_only_when_it_is_gone() {
+    let ended = |s: Service, gone: bool| {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = Address::parse(&format!("http://{}/v1", l.local_addr().unwrap())).unwrap();
+        // takes the question and says nothing; then it is there or not
+        let held = std::thread::spawn(move || {
+            let mut held = vec![l.accept().unwrap()];
+            if gone {
+                drop(l);
+            } else {
+                l.set_nonblocking(true).unwrap();
+                let until = Instant::now() + Duration::from_secs(6);
+                while Instant::now() < until {
+                    held.extend(l.accept());
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+            std::thread::sleep(Duration::from_secs(4));
+            held.len()
+        });
+        let stop: Arc<AtomicBool> = Arc::default();
+        let theirs = stop.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(5));
+            theirs.store(true, Ordering::SeqCst);
+        });
+        let t = Target { service: s, name: String::new(), address, model: "m".into(), context: 9000, output: None, places: 1 };
+        let r = Remote::new(t, Arc::new(|_| Ok(None)), stop, Times { connect: Duration::from_millis(500), silence: Duration::from_millis(500) }).ask(&question(), &|_| {});
+        (r, held.join().unwrap())
+    };
+    assert_eq!(ended(Service::OpenAi, false).0, Err(Fault::Slow.into()));
+    let (r, asked) = ended(Service::Own, false);
+    assert_eq!(r, Err(Error::Stopped), "only the user ends it");
+    assert!(asked > 2, "it is asked whether it is there");
+    assert_eq!(ended(Service::Own, true).0, Err(Fault::Offline.into()));
 }
 
 #[test]
 fn the_model_to_begin_with_is_a_middle_one_and_the_newest() {
-    let of = |ids: &[&str]| ids.iter().map(|i| models::Listed { id: i.to_string(), name: String::new(), context: None, output: None }).collect::<Vec<_>>();
+    let of = |ids: &[&str]| ids.iter().map(|i| models::Listed { id: i.to_string(), name: String::new(), context: None, output: None, stays: false }).collect::<Vec<_>>();
     for (s, ids, want) in [
         (Service::OpenAi, &["gpt-4o-mini", "gpt-10.4", "gpt-5-mini", "gpt-10.4-mini", "gpt-10.4-mini-2026-08-07", "gpt-9.9-mini"][..], Some("gpt-10.4-mini")),
         (Service::Google, &["gemini-3-pro", "gemini-3-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-4-flash-preview", "gemini-flash-latest"], Some("gemini-3.5-flash")),

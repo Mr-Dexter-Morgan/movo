@@ -615,6 +615,10 @@ fn control(
             }
         }),
     )?;
+    let seen_tx = tx.clone();
+    summary_server::on_seen(move |address, m| {
+        let _ = seen_tx.send(Event::ServerCame(Box::new(crate::server_ui::Came::own(address, m))));
+    });
     models_ui::on_changed(move || {
         let _ = models_tx.send(Event::SummaryProgress);
     });

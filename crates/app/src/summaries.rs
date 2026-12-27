@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 
 use catalog::store::Store;
 use summary::compare::{self, Choice, Kept};
-use summary::remote::{Remote, Times, models};
+use summary::remote::models::Models;
+use summary::remote::{Remote, Target, Times, models, own};
 use summary::{Edit, Error, Fault, Service, Shown, Summary, Talk, server};
 
 use crate::keys::Keys;
@@ -32,9 +33,23 @@ pub enum Stage {
     Working(Shown),
     /// one made by itself: tried again when the video card has room
     NoRoomYet,
-    Failed(Error),
+    Failed(Failure),
     /// made again, and it says what the one before said; until the user has seen it
     Same,
+}
+
+/// Why there is no summary, and of which server that is said: another may be connected when it is read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failure {
+    pub why: Error,
+    /// (its name, on this PC); none: no server was asked
+    pub server: Option<(String, bool)>,
+}
+
+impl From<Error> for Failure {
+    fn from(why: Error) -> Failure {
+        Failure { why, server: None }
+    }
 }
 
 struct Job {
@@ -52,7 +67,7 @@ struct State {
     /// waits for room in the video card until then
     later: Vec<(Instant, Job)>,
     /// kept until it is asked again or the record goes
-    failed: HashMap<PathBuf, Error>,
+    failed: HashMap<PathBuf, Failure>,
     same: HashSet<PathBuf>,
     /// the user stopped it: it does not begin by itself again
     refused: HashSet<PathBuf>,
@@ -82,7 +97,7 @@ fn lock(s: &Shared) -> MutexGuard<'_, State> {
     s.state.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-type Work = Box<dyn Fn(&Path, bool, Arc<AtomicBool>, &(dyn Fn(Stage) + Sync)) -> Result<Kept, Error> + Send>;
+type Work = Box<dyn Fn(&Path, bool, Arc<AtomicBool>, &(dyn Fn(Stage) + Sync)) -> Result<Kept, Failure> + Send>;
 /// Nothing that must not be disturbed runs now.
 pub type Free = Box<dyn Fn() -> bool + Send>;
 
@@ -115,33 +130,74 @@ fn text(e: impl std::fmt::Display) -> Error {
     Error::Failed(e.to_string())
 }
 
-/// By the server the user connected. `now`: its settings at any moment of the work.
-pub(crate) fn write_by_server(now: impl Fn() -> ServerSettings + Send + Sync + 'static, keys: Keys, times: Times, dir: &Path, detailed: bool, stop: Arc<AtomicBool>, tell: &(dyn Fn(Stage) + Sync)) -> Result<Kept, Error> {
+type Seen = Box<dyn Fn(&Target, Models)>;
+
+/// How a summary by a server is made: what may change meanwhile, and who hears of it.
+pub(crate) struct ByServer<N> {
+    /// the settings at any moment of the work
+    pub now: N,
+    pub keys: Keys,
+    pub times: Times,
+    /// what an own server says of itself, asked before the work
+    pub seen: Seen,
+}
+
+/// By the server the user connected.
+pub(crate) fn write_by_server<N: Fn() -> ServerSettings + Send + Sync + 'static>(by: ByServer<N>, dir: &Path, detailed: bool, stop: Arc<AtomicBool>, tell: &(dyn Fn(Stage) + Sync)) -> Result<Kept, Failure> {
+    let begun = (by.now)();
+    let target = begun.target().ok_or(Error::from(Fault::NotConnected))?;
+    let server = Some((target.name.clone(), target.address.local()));
+    asked_of_server(by, &begun, target, dir, detailed, stop, tell).map_err(|why| Failure { why, server })
+}
+
+fn asked_of_server<N: Fn() -> ServerSettings + Send + Sync + 'static>(by: ByServer<N>, begun: &ServerSettings, mut target: Target, dir: &Path, detailed: bool, stop: Arc<AtomicBool>, tell: &(dyn Fn(Stage) + Sync)) -> Result<Kept, Error> {
     let rec = records::open(dir, std::time::SystemTime::now()).map_err(text)?;
     let talk = Talk::of(&rec);
-    let begun = now();
-    let mut target = begun.target().ok_or(Fault::NotConnected)?;
     let hidden = begun.hides();
-    let gate = summary_server::gate(now, keys, hidden);
+    let gate = summary_server::gate(by.now, by.keys, hidden);
     if target.service == Service::Own {
         let key = gate(&target)?;
-        if let Some(n) = models::context(&target, begun.engine, key.as_ref(), &stop)? {
-            target.context = n;
+        let mut known = None;
+        if begun.stays() {
+            // the names go and nothing was asked only because of what this program is: is it still the one
+            let m = models::models(target.service, &target.address, key.as_ref(), &stop)?;
+            let still = own::still(&target, begun.engine, &m);
+            if still.is_err() {
+                (by.seen)(&target, m);
+                still?;
+            } else {
+                known = Some(m);
+            }
         }
+        let ready = own::ready(&target, begun.engine, known.as_ref(), key.as_ref(), by.times, &stop)?;
+        target.context = ready.context.unwrap_or(target.context);
+        target.places = ready.places;
     }
-    let model = Remote::new(target, gate, stop.clone(), times);
     let sent = if hidden { talk.hidden() } else { talk.clone() };
-    let s = summary::make(&sent, &model, detailed, &|s| tell(Stage::Working(s)))?;
+    let make = |target: &Target| summary::make(&sent, &Remote::new(target.clone(), gate.clone(), stop.clone(), by.times), detailed, &|s| tell(Stage::Working(s)));
+    let mut made = make(&target);
+    if made == Err(Fault::TooLong.into())
+        && let Some(n) = summary::smaller(&sent, target.context)
+    {
+        target.context = n;
+        made = make(&target);
+    }
+    let s = made?;
     if stop.load(Ordering::SeqCst) {
         return Err(Error::Stopped);
     }
     keep(&rec, &talk, &s)
 }
 
-fn write(store: &Store, dir: &Path, detailed: bool, stop: Arc<AtomicBool>, tell: &(dyn Fn(Stage) + Sync)) -> Result<Kept, Error> {
-    if !summary_model::BUILT_IN {
-        return write_by_server(summary_server::now, Keys::default(), Times::default(), dir, detailed, stop, tell);
+fn write(store: &Store, dir: &Path, detailed: bool, stop: Arc<AtomicBool>, tell: &(dyn Fn(Stage) + Sync)) -> Result<Kept, Failure> {
+    if summary_model::BUILT_IN {
+        return Ok(write_here(store, dir, detailed, stop, tell)?);
     }
+    let by = ByServer { now: summary_server::now, keys: Keys::default(), times: Times::default(), seen: Box::new(summary_server::tell_seen) };
+    write_by_server(by, dir, detailed, stop, tell)
+}
+
+fn write_here(store: &Store, dir: &Path, detailed: bool, stop: Arc<AtomicBool>, tell: &(dyn Fn(Stage) + Sync)) -> Result<Kept, Error> {
     let rec = records::open(dir, std::time::SystemTime::now()).map_err(text)?;
     let talk = Talk::of(&rec);
     let pick = summary_model::pick(store).ok_or_else(|| text("no model"))?;
@@ -182,7 +238,7 @@ impl Summaries {
                         }
                         moved();
                     };
-                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&job.dir, job.detailed, job.stop.clone(), &tell))).unwrap_or_else(|_| Err(text("stopped by an error")));
+                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&job.dir, job.detailed, job.stop.clone(), &tell))).unwrap_or_else(|_| Err(text("stopped by an error").into()));
                     {
                         let mut s = lock(&mine);
                         s.running = None;
@@ -192,8 +248,8 @@ impl Summaries {
                             Ok(Kept::Same) => {
                                 s.same.insert(job.dir);
                             }
-                            Ok(_) | Err(Error::Stopped) => {}
-                            Err(Error::NoRoom { .. }) if job.auto => s.later.push((Instant::now() + room, job)),
+                            Ok(_) | Err(Failure { why: Error::Stopped, .. }) => {}
+                            Err(Failure { why: Error::NoRoom { .. }, .. }) if job.auto => s.later.push((Instant::now() + room, job)),
                             Err(e) => {
                                 s.failed.insert(job.dir, e);
                             }
@@ -359,16 +415,16 @@ mod tests {
             tx.send(dir.to_path_buf()).unwrap();
             tell(Stage::Working(Shown { step: summary::Step::Writing, percent: None, so_far: Summary::default() }));
             match dir.to_str() {
-                Some("fails") => Err(Error::Silent),
+                Some("fails") => Err(Error::Silent.into()),
                 Some("panics") => panic!("on purpose"),
                 Some("long") => {
                     while !stop.load(Ordering::SeqCst) {
                         std::thread::sleep(Duration::from_millis(5));
                     }
-                    Err(text("the record is gone"))
+                    Err(text("the record is gone").into())
                 }
                 Some("same") => Ok(Kept::Same),
-                Some("full") => Err(Error::NoRoom { needed_mb: 2, free_mb: Some(1) }),
+                Some("full") => Err(Error::NoRoom { needed_mb: 2, free_mb: Some(1) }.into()),
                 _ => Ok(Kept::First),
             }
         });

@@ -29,9 +29,9 @@ fn find_in(ports: &[u16], wait: Duration) -> Vec<Found> {
     let one = |port: u16| {
         let address = Address::parse(&format!("http://127.0.0.1:{port}/v1")).ok()?;
         let stop = AtomicBool::new(false);
-        let a = Asker { address: &address, key: None, stop: &stop, times: Times { connect: wait, silence: wait } };
+        let a = Asker { address: &address, key: None, stop: &stop, times: Times { connect: wait, silence: wait }, patient: false };
         let (engine, models) = match list(Service::Own, &a) {
-            Ok(m) => (m.engine, m.models),
+            Ok((m, _)) => (m.engine, m.models),
             Err(Error::Server(Fault::BadKey)) => (Engine::Unknown, vec![]),
             Err(_) => return None,
         };
@@ -67,6 +67,6 @@ mod tests {
         assert_eq!(told, [(ports[1], Engine::LmStudio, vec!["q \"x\" \\ї"]), (ports[3], Engine::Aggregator, vec!["a"]), (ports[4], Engine::Unknown, vec!["b"]), (ports[5], Engine::Unknown, vec![])]);
         assert_eq!(found[1].models[0].context, Some(9000));
         assert!([&lm, &agg, &odd, &page, &locked, &silent].iter().all(|s| s.seen().len() == 1 && s.seen()[0].header("authorization").is_none()), "asked once, without a key");
-        assert!(Engine::LmStudio.keeps("x") && !Engine::Unknown.keeps("x") && !Engine::Aggregator.keeps("x") && !Engine::Ollama.keeps("big:120b-cloud") && Engine::Ollama.keeps("q:4b"));
+        assert!(found.iter().flat_map(|f| &f.models).all(|m| !m.stays), "a name alone is no proof");
     }
 }

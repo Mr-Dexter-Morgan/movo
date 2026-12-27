@@ -63,6 +63,12 @@ fn pieces(t: &Talk, from: usize, to: usize, room: usize) -> Vec<(usize, usize)> 
     out
 }
 
+/// The context to try once more with, after the server said that `context` is too much for this talk.
+pub fn smaller(t: &Talk, context: usize) -> Option<usize> {
+    let half = (tokens(t, 0, t.lines.len()) + ANSWER).min(context) / 2;
+    (half >= 2048).then_some(half)
+}
+
 /// Asks for a summary; `tell` hears how it goes. The empty talk has the empty summary.
 pub fn make(t: &Talk, m: &dyn Model, detailed: bool, tell: Tell) -> Result<Summary, Error> {
     let whole = tokens(t, 0, t.lines.len()) + ANSWER <= m.context();
@@ -114,13 +120,13 @@ fn unread() -> Error {
     crate::Fault::Unreadable.into()
 }
 
-/// Runs `f` for 0..n, a few at a time; the first error stops the rest.
-fn many<T: Send>(n: usize, f: impl Fn(usize) -> Result<T, Error> + Sync) -> Result<Vec<T>, Error> {
+/// Runs `f` for 0..n, `places` at a time; the first error stops the rest.
+fn many<T: Send>(n: usize, places: usize, f: impl Fn(usize) -> Result<T, Error> + Sync) -> Result<Vec<T>, Error> {
     let next = AtomicUsize::new(0);
     let out: Mutex<Vec<(usize, T)>> = Mutex::new(vec![]);
     let failed: Mutex<Option<Error>> = Mutex::default();
     std::thread::scope(|s| {
-        for _ in 0..TOGETHER.min(n) {
+        for _ in 0..places.clamp(1, TOGETHER).min(n) {
             s.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::SeqCst);
                 if i >= n || lock(&failed).is_some() {
@@ -141,6 +147,25 @@ fn many<T: Send>(n: usize, f: impl Fn(usize) -> Result<T, Error> + Sync) -> Resu
     let mut out = out.into_inner().unwrap_or_else(|e| e.into_inner());
     out.sort_by_key(|x| x.0);
     Ok(out.into_iter().map(|x| x.1).collect())
+}
+
+/// `all` in order, in groups that fit one short question, each of `least` or more but the last: a round has to leave fewer.
+fn grouped<T>(all: Vec<T>, least: usize, context: usize, text: impl Fn(&T) -> &str) -> Vec<Vec<T>> {
+    /// The instructions and the answer.
+    const REST: usize = 1200;
+    let room = context.saturating_sub(REST).max(500);
+    let (mut out, mut now, mut sum) = (vec![], vec![], 0);
+    for x in all {
+        let n = text(&x).chars().count() / 2 + 6;
+        if now.len() >= least && sum + n > room {
+            out.push(std::mem::take(&mut now));
+            sum = 0;
+        }
+        now.push(x);
+        sum += n;
+    }
+    out.push(now);
+    out
 }
 
 fn quiet(m: &dyn Model, q: &Question) -> Result<String, Error> {
@@ -191,8 +216,7 @@ fn by_topic(t: &Talk, m: &dyn Model, whole: bool, tell: Tell) -> Result<Summary,
         })?;
         starts.extend(ask::starts(&answer, *a, *b));
     }
-    // those asked side by side share the context
-    let one = (m.context() / TOGETHER).saturating_sub(ANSWER / 2).max(500);
+    let one = if m.apart() { m.context().saturating_sub(ANSWER) } else { (m.context() / TOGETHER).saturating_sub(ANSWER / 2) }.max(500);
     let ends = starts.iter().skip(1).copied().chain([t.lines.len()]);
     let parts: Vec<(usize, usize)> = starts.iter().copied().zip(ends).flat_map(|(a, b)| pieces(t, a, b, one)).collect();
 
@@ -204,7 +228,7 @@ fn by_topic(t: &Talk, m: &dyn Model, whole: bool, tell: Tell) -> Result<Summary,
     };
     tell(Shown { step: Step::Writing, percent: percent(READ, WRITTEN, 0.0), so_far: overall.clone().unwrap_or_default() });
     let done: Mutex<(usize, Vec<Option<Summary>>)> = Mutex::new((0, vec![None; parts.len()]));
-    many(parts.len(), |i| {
+    many(parts.len(), m.places(), |i| {
         let answer = quiet(m, &ask::points(t, parts[i].0, parts[i].1, MOST_IN_PART))?;
         let mut d = lock(&done);
         d.0 += 1;
@@ -224,7 +248,7 @@ fn by_topic(t: &Talk, m: &dyn Model, whole: bool, tell: Tell) -> Result<Summary,
     let points: Vec<(Part, Point)> = CHECK.into_iter().flat_map(|p| all.part(p).iter().cloned().map(move |x| (p, x))).collect();
     let so_far = overall.clone().unwrap_or_else(|| shown(&all));
     let n = Mutex::new(0);
-    let kept = many(points.len(), |i| {
+    let kept = many(points.len(), m.places(), |i| {
         let (p, x) = &points[i];
         let r = ask::checked(&quiet(m, &ask::check(t, *p, x))?, t, *p, x);
         let mut n = lock(&n);
@@ -254,14 +278,29 @@ fn by_topic(t: &Talk, m: &dyn Model, whole: bool, tell: Tell) -> Result<Summary,
     if whole {
         return Ok(shown(&all));
     }
-    if !all.questions.is_empty() {
-        let answer = quiet(m, &ask::open(t, &all.questions, MOST_OPEN))?;
-        all.questions = ask::still_open(&answer, std::mem::take(&mut all.questions), MOST_OPEN);
+    // of many parts there may be more notes than fit one question: first some of each group, then of what is left
+    while !all.questions.is_empty() {
+        let groups = grouped(std::mem::take(&mut all.questions), MOST_OPEN + 1, m.context(), |q| &q.text);
+        let last = groups.len() == 1;
+        for g in groups {
+            let answer = quiet(m, &ask::open(t, &g, MOST_OPEN))?;
+            all.questions.extend(ask::still_open(&answer, g, MOST_OPEN));
+        }
+        if last {
+            break;
+        }
     }
     tell(Shown { step: Step::Checking, percent: Some(97), so_far: all.clone() });
-    let abouts: Vec<String> = found.iter().map(|s| s.about.clone()).filter(|a| !a.is_empty()).collect();
-    all.about = ask::read(&quiet(m, &ask::about(t, &abouts))?, t).ok_or_else(unread)?.about;
-    Ok(all)
+    let mut abouts: Vec<String> = found.iter().map(|s| s.about.clone()).filter(|a| !a.is_empty()).collect();
+    loop {
+        let groups = grouped(abouts, 2, m.context(), |a| a);
+        let one = |g: &Vec<String>| Ok::<_, Error>(ask::read(&quiet(m, &ask::about(t, g))?, t).ok_or_else(unread)?.about);
+        abouts = groups.iter().map(one).collect::<Result<_, _>>()?;
+        if abouts.len() < 2 {
+            all.about = abouts.pop().unwrap_or_default();
+            return Ok(all);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -365,6 +404,60 @@ mod tests {
         assert!(s.detailed && m.count("into its topics") > 1 && s.about == "all of it");
         assert_eq!((m.count("noted as open"), m.count("Notes of the parts"), s.questions.len()), (1, 1, 1));
         assert!(lock(&m.asked).iter().all(|a| a.chars().count() / 2 < 6000), "no question is over the context");
+    }
+
+    /// A server of the user's with the smallest context that is counted on, and a talk of hours.
+    #[test]
+    fn no_question_is_over_a_small_context_and_no_line_is_left_out() {
+        struct Small(Stand, Mutex<(usize, usize)>);
+        impl Model for Small {
+            fn id(&self) -> &str {
+                "small"
+            }
+            fn context(&self) -> usize {
+                4096
+            }
+            fn places(&self) -> usize {
+                1
+            }
+            fn apart(&self) -> bool {
+                true
+            }
+            fn ask(&self, q: &Question, heard: &(dyn Fn(Heard) + Sync)) -> Result<String, Error> {
+                let takes = (q.system.chars().count() + q.user.chars().count()) / 2 + q.max_tokens as usize;
+                assert!(takes <= 4096, "{takes}: {}", q.user.chars().take(80).collect::<String>());
+                {
+                    let mut now = lock(&self.1);
+                    now.0 += 1;
+                    now.1 = now.1.max(now.0);
+                }
+                std::thread::yield_now();
+                let r = self.0.ask(q, heard);
+                lock(&self.1).0 -= 1;
+                // as wordy as a model is
+                let words = "слово ".repeat(60);
+                r.map(|a| a.replace(r#""about":"p"#, &format!(r#""about":"{words}"#)).replace(r#""text":"q "#, &format!(r#""text":"{words}"#)))
+            }
+        }
+        let m = Small(Stand::new(4096), Mutex::default());
+        let t = long(4000);
+        let s = make(&t, &m, false, &|_| {}).unwrap();
+        assert!(s.about == "all of it" && m.0.count("noted as open") > 1 && m.0.count("Notes of the parts") > 1);
+        assert_eq!(lock(&m.1).1, 1, "one question at a time");
+        let asked = lock(&m.0.asked);
+        let read: Vec<&String> = asked.iter().filter(|a| a.contains("into its topics")).collect();
+        let points: Vec<&String> = asked.iter().filter(|a| a.contains("List what was finally agreed")).collect();
+        for n in 1..=t.lines.len() {
+            let line = format!("{n}. ");
+            assert!([&read, &points].iter().all(|of| of.iter().any(|a| a.starts_with(&line) || a.contains(&format!("\n{line}")))), "line {n} was not read");
+        }
+    }
+
+    #[test]
+    fn refused_as_too_long_it_is_halved_from_what_was_really_asked() {
+        let t = long(200);
+        let asked = tokens(&t, 0, 200) + ANSWER;
+        assert_eq!([smaller(&t, 128_000), smaller(&t, 5000), smaller(&t, 4000)], [Some(asked / 2), Some(2500), None]);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 // (a disabled control keeps the usual arrow). The standard widgets set the arrow themselves and cannot be changed.
 // Each takes keyboard focus: Space / Enter press a button or flip a switch, arrows move a choice or a slider.
 
-import { Palette, ScrollView } from "std-widgets.slint";
+import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
 
 global Look {
     out property <length> height: 32px;
@@ -99,13 +99,25 @@ export component Btn inherits Rectangle {
     FocusRing { shown: fs.has-focus && root.enabled; w: root.width; h: root.height; }
 }
 
-// a list of choices under a control; `pick(i)` when one is clicked
+// a list of choices under a control; `pick(i)` when one is clicked. A long one has a field that narrows it
 component Menu inherits PopupWindow {
     in property <[string]> items;
     in property <int> current: -1;
     callback pick(int);
     property <length> item-height: 30px;
-    height: min(root.items.length * root.item-height + 8px, 320px);
+    property <bool> long: root.items.length > 10;
+    property <length> above: root.long ? 40px : 0px;
+    property <string> typed: root.long ? search.text.to-lowercase() : "";
+    close-policy: close-on-click-outside;
+    height: min(root.items.length * root.item-height + 8px + root.above, 320px);
+    function chosen(i: int) {
+        root.pick(i);
+        root.close();
+    }
+    // there is no `contains`
+    pure function fits(item: string) -> bool {
+        root.typed == "" || item.to-lowercase().replace-all(root.typed, "") != item.to-lowercase()
+    }
     Rectangle {
         background: Palette.background;
         border-color: Palette.border;
@@ -113,14 +125,45 @@ component Menu inherits PopupWindow {
         border-radius: 6px;
         drop-shadow-blur: 8px;
         drop-shadow-color: #0004;
-        ScrollView {
+        search := LineEdit {
+            visible: root.long;
+            x: 6px;
+            y: 6px;
+            width: parent.width - 12px;
+            height: 32px;
+            placeholder-text: @tr("Пошук");
+            init => {
+                if root.long {
+                    self.focus();
+                }
+            }
+            edited => { list.content-y = 0; }
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    root.close();
+                    return accept;
+                }
+                reject
+            }
+        }
+        if root.typed != "" && rows.preferred-height < 1px: Text {
+            y: root.above;
+            height: 32px;
+            text: @tr("Нічого не знайдено");
+            color: Palette.foreground.with-alpha(0.65);
+            vertical-alignment: center;
+        }
+        list := ScrollView {
             x: 4px;
-            y: 4px;
+            y: 4px + root.above;
             width: parent.width - 8px;
-            height: parent.height - 8px;
-            VerticalLayout {
+            height: parent.height - 8px - root.above;
+            rows := VerticalLayout {
+                alignment: start;
                 for item[i] in root.items: Rectangle {
-                    height: root.item-height;
+                    property <bool> there: root.fits(item);
+                    visible: self.there;
+                    height: self.there ? root.item-height : 0;
                     border-radius: 4px;
                     background: ita.has-hover ? Palette.foreground.with-alpha(0.07) : transparent;
                     // the current one's mark
@@ -142,7 +185,7 @@ component Menu inherits PopupWindow {
                     }
                     ita := TouchArea {
                         mouse-cursor: pointer;
-                        clicked => { root.pick(i); }
+                        clicked => { root.chosen(i); }
                     }
                 }
             }

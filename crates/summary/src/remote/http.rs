@@ -24,6 +24,8 @@ pub struct Call {
     pub body: Option<String>,
     /// to this PC: past any proxy
     pub local: bool,
+    /// asked after a silence, with the same headers: whoever answers in any way is only slow. None: silence ends it
+    pub alive: Option<String>,
 }
 
 /// A status other than 200 and what came with it.
@@ -55,6 +57,7 @@ pub fn run(call: Call, times: Times, stop: &AtomicBool, on: &mut dyn FnMut(Said)
     }
     let config = ureq::Agent::config_builder().timeout_connect(Some(times.connect)).timeout_resolve(Some(times.connect)).http_status_as_error(false).max_redirects(0);
     let agent: ureq::Agent = if call.local { config.proxy(None).build().into() } else { config.build().into() };
+    let alive = call.alive.clone().map(|url| (url, call.headers.clone(), call.local));
     let (tx, rx) = sync_channel(64);
     let theirs = agent.clone();
     // not joined: it ends with the connection, which is closed below
@@ -63,11 +66,24 @@ pub fn run(call: Call, times: Times, stop: &AtomicBool, on: &mut dyn FnMut(Said)
         let _ = tx.send(last);
     });
     let _close = Close(agent);
-    let mut last = Instant::now();
+    let (mut last, mut gone) = (Instant::now(), false);
     loop {
         let came = match rx.recv_timeout(LOOK) {
             Err(RecvTimeoutError::Timeout) if stop.load(Ordering::SeqCst) => return Err(Error::Stopped),
-            Err(RecvTimeoutError::Timeout) if last.elapsed() > times.silence => return Err(Fault::Offline.into()),
+            Err(RecvTimeoutError::Timeout) if last.elapsed() > times.silence => {
+                let Some((url, headers, local)) = &alive else { return Err(Fault::Slow.into()) };
+                let ask = Call { url: url.clone(), headers: headers.clone(), body: None, local: *local, alive: None };
+                let lost = match run(ask, Times { silence: times.connect, ..times }, stop, &mut |_| Ok(true)) {
+                    Err(Error::Stopped) => return Err(Error::Stopped),
+                    r => r == Err(Fault::Offline.into()),
+                };
+                // twice in a row: one refusal may be a moment's
+                if lost && gone {
+                    return Err(Fault::Offline.into());
+                }
+                (gone, last) = (lost, Instant::now());
+                continue;
+            }
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => Came::Failed(Fault::Offline),
             Ok(c) => c,
@@ -75,7 +91,7 @@ pub fn run(call: Call, times: Times, stop: &AtomicBool, on: &mut dyn FnMut(Said)
         if stop.load(Ordering::SeqCst) {
             return Err(Error::Stopped);
         }
-        last = Instant::now();
+        (gone, last) = (false, Instant::now());
         match came {
             Came::Alive => {}
             Came::Said(s) => {
