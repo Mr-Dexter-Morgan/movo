@@ -112,7 +112,7 @@ SOURCES = ("crates", "translations", "vendor", "Cargo.toml", "Cargo.lock")
 # what an exe is not built from: cargo leaves it as it is when only these change
 NOT_IN = {
     "movo.exe": ("crates/cli/",),
-    "movo-cli.exe": (*(f"crates/{c}/" for c in ("app", "catalog", "input", "pill", "settings-window", "window-place")),
+    "movo-cli.exe": (*(f"crates/{c}/" for c in ("app", "catalog", "input", "pill", "settings-window", "summary", "window-place")),
                      "translations/en/LC_MESSAGES/settings-window.po"),
 }
 

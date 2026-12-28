@@ -2,8 +2,8 @@
 
 python -X utf8 tools/check_release.py [--app dist/movo-<version>] [--old <portable folder>]
 
-Needs the portable folder --app (tools/make_portable.py). Packs it three times with tools/make_release.py under its own id
-(movo-check, no shortcuts) into a temporary update feed: as 2.0.0, 2.0.1 and 2.0.2. Then:
+Needs the portable folder --app (tools/make_portable.py). Packs it four times with tools/make_release.py under its own id
+(movo-check, no shortcuts) into a temporary update feed: as 2.0.0, 2.0.1, 2.0.2 and 2.0.3. Then:
   Setup.exe --silent installs 2.0.0 into a temporary folder (a silent install does not start it: the stub its Start
   menu shortcut runs does, windows open off screen and inactive through
   MOVO_QUIET_WINDOWS; updates come from the feed through MOVO_UPDATES); its first start makes the settings folder
@@ -12,10 +12,12 @@ Needs the portable folder --app (tools/make_portable.py). Packs it three times w
   place of %AppData%\\Movo), and those settings are kept through what follows;
   started again with 2.0.1 in the feed and both update switches off, it looks for nothing until Перевірити оновлення
   (id 9, the menu's line) opens the settings window and finds it, not downloading it; the tray's update line (id 4)
-  opens «Що нового», its Оновити й перезапустити (id 7, as the window sends it) downloads it and quits, Update.exe
+  opens «Що нового», its Оновити й перезапустити (id 7, as the window sends it), pressed once while a conversation is recorded,
+  downloads it and waits; once the recording (id 5) is stopped it quits by itself, Update.exe
   applies 2.0.1 and starts it again with its window open, the settings are still there; all that while an agent runs
   its movo-cli.exe;
-  with both switches on 2.0.2 is downloaded and installed by itself while nobody uses the copy, which starts again
+  2.0.2, already downloaded by itself, is asked for in the same way during a recording and comes after it;
+  with both switches on 2.0.3 is downloaded and installed by itself while nobody uses the copy, which starts again
   without a window;
   Setup.exe run again over the install keeps them too;
   uninstalling removes the folder and the copy's entry in the installed programs, leaves the settings and the user's
@@ -46,6 +48,8 @@ ROOT = Path(__file__).resolve().parent.parent
 ID = "movo-check"
 UNINSTALL_KEY = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{ID}"
 EXE = "movo.exe"
+# recorded instead of the user's microphone
+SILENT = "CABLE Output (VB-Audio Virtual Cable)"
 APP = ROOT / "dist" / f"movo-{check_app.VERSION}"
 
 
@@ -109,6 +113,22 @@ def answers(p: subprocess.Popen) -> bool:
         return False
 
 
+def press_while_recording(root: Path, env: dict, tray, version: str, downloaded):
+    """Оновити й перезапустити pressed once while a conversation is recorded: kept, and done after the recording."""
+    exe, was = root / "current" / EXE, version_of(root)
+    records, running = Path(env["APPDATA"]) / "Movo" / "records", pids(exe)
+    going = lambda: any(json.loads(f.read_text(encoding="utf-8")).get("state") == "recording" for f in records.glob("*/meta.json"))  # noqa: E731
+    how = "already downloaded" if downloaded() else "not downloaded yet"
+    check_app.u.PostMessageW(tray, 0x0111, 5, 0)
+    check(bool(until(going, 15)), "a conversation is being recorded")
+    check_app.u.PostMessageW(tray, 0x0111, 7, 0)
+    check(bool(until(downloaded, 60)), f"Оновити й перезапустити pressed meanwhile ({version} {how})")
+    check(not until(lambda: version_of(root) != was or pids(exe) != running, 12) and going(), "it does not break the recording")
+    check_app.u.PostMessageW(tray, 0x0111, 5, 0)
+    check(bool(until(lambda: version_of(root) == version, 60)),
+          f"after the recording {version} is applied without another press ({version_of(root)!r})")
+
+
 def steps(feed: Path, root: Path, env: dict):
     release(feed, "2.0.0")
     run_before = check_app.run_value()
@@ -146,6 +166,7 @@ def steps(feed: Path, root: Path, env: dict):
     release(feed, "2.0.1")
     check(any(f.name.endswith("2.0.1-delta.nupkg") for f in feed.iterdir()), "2.0.1 comes with a delta from 2.0.0")
     s["check_updates"] = s["auto_update"] = False
+    s["input_device"], s["mic_only_recording"] = SILENT, True
     settings.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
     # where a downloaded model is kept (crates/catalog, store.rs)
     model = settings.parent / "models" / "parakeet-uk" / "tokens.txt"
@@ -180,14 +201,7 @@ def steps(feed: Path, root: Path, env: dict):
 
     cli = agent(root, env)
     check(answers(cli), "an agent runs movo-cli of the installed copy")
-    last = [0.0]
-
-    def chosen():
-        if time.monotonic() - last[0] > 2:
-            last[0] = time.monotonic()
-            check_app.u.PostMessageW(tray, 0x0111, 7, 0)
-        return version_of(root) == "2.0.1"
-    check(bool(until(chosen, 90)), f"Оновити й перезапустити applies 2.0.1 ({version_of(root)!r})")
+    press_while_recording(root, env, tray, "2.0.1", downloaded)
     again = until(lambda: pids(exe), 30)
     check(bool(again) and (not started or again[0] != started[0]), "and starts it again")
     windows = lambda: windows_of(pids(exe)[0], "Window Class", check_app.SETTINGS_TITLE) if pids(exe) else []  # noqa: E731
@@ -204,12 +218,27 @@ def steps(feed: Path, root: Path, env: dict):
     cli.wait()
     quit_app(exe)
 
+    # downloaded by itself, but not installed by itself: that was tried before
     release(feed, "2.0.2")
+    s["check_updates"] = s["auto_update"] = True
+    s["update_tried"] = "2.0.2"
+    settings.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
+    subprocess.Popen([str(exe)], env=env)
+    started = until(lambda: pids(exe), 30)
+    tray = tray_of(started[0]) if started else None
+    second = lambda: any(packages.glob("*2.0.2-full.nupkg"))  # noqa: E731
+    check(bool(until(second, 90)), "2.0.2 is downloaded by itself")
+    time.sleep(5)  # the download is announced to the program a moment after the file is there
+    press_while_recording(root, env, tray, "2.0.2", second)
+    until(lambda: [p for p in pids(exe) if p not in (started or [])], 30)
+    quit_app(exe)
+
+    release(feed, "2.0.3")
     s["check_updates"] = s["auto_update"] = True
     settings.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
     subprocess.Popen([str(exe)], env=env)
     before = until(lambda: pids(exe), 30)
-    check(bool(until(lambda: version_of(root) == "2.0.2", 120)), f"both switches on: 2.0.2 installs by itself ({version_of(root)!r})")
+    check(bool(until(lambda: version_of(root) == "2.0.3", 120)), f"both switches on: 2.0.3 installs by itself ({version_of(root)!r})")
     again = until(lambda: [p for p in pids(exe) if p not in (before or [])], 30)
     check(bool(again), "and Movo starts again")
     if again:
@@ -217,13 +246,13 @@ def steps(feed: Path, root: Path, env: dict):
         check(not until(windows, 5), "updated by itself, it opens no window")
     quit_app(exe)
     s = json.loads(settings.read_text(encoding="utf-8"))
-    check(s.get("update_tried") == "2.0.2" and s.get("trigger") == "key:135", "the version tried is kept, the settings too")
+    check(s.get("update_tried") == "2.0.3" and s.get("trigger") == "key:135", "the version tried is kept, the settings too")
 
     # Setup run again over the install (a reinstall) replaces the whole install folder
     s["overlay_size"] = 140
     settings.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
     subprocess.run([str(feed / f"{ID}-win-Setup.exe"), "--silent", "--installto", str(root)], env=env, timeout=180)
-    check(version_of(root) == "2.0.2", f"Setup run again installs over the copy ({version_of(root)!r})")
+    check(version_of(root) == "2.0.3", f"Setup run again installs over the copy ({version_of(root)!r})")
     quit_app(exe)  # a reinstall may start it
     s = json.loads(settings.read_text(encoding="utf-8"))
     check(s.get("overlay_size") == 140 and s.get("trigger") == "key:135", "settings kept through a reinstall")

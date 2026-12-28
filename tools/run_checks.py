@@ -64,11 +64,14 @@ def py(*args) -> list:
 # needs a downloaded model and cases made by the Python libraries (dev-docs/plans/2026-12-23-emoji.md)
 EMOJI = "the_model_answers_in_time"
 
+# need a player of their own: check_music.py runs them
+MUSIC = ["--skip", "a_real_program_fades", "--skip", "a_real_player_is_paused"]
+
 FAST = [
     ("lint (pyflakes, tools)", guarded(1024, 120, "uvx", "pyflakes", ROOT / "tools")),
     ("clippy", low("cargo", "clippy", "--release", "--workspace", "--all-targets", "--", "-D", "warnings")),
     ("unit tests", low("cargo", "test", "--release", "--workspace", "--no-fail-fast")),
-    ("recognizer tests (model and a recording)", low("cargo", "test", "--release", "-p", "movo", "--", "--ignored",
+    ("recognizer tests (model and a recording)", low("cargo", "test", "--release", "-p", "movo", "--", "--ignored", *MUSIC,
                                                      *([] if "MOOD_MODEL" in os.environ else ["--skip", EMOJI]))),
 ]
 FULL = [
@@ -79,6 +82,7 @@ FULL = [
     ("settings window in English (show --check --lang en)", hidden(1024, 150, ROOT / "target" / "release" / "examples" / "show.exe",
                                                                  "--check", SNAPSHOTS, "--lang", "en")),
     ("app: tray, menu, close, first start", guarded(2048, 180, *py(ROOT / "tools" / "check_app.py"))),
+    ("music during dictation", low(*py(ROOT / "tools" / "check_music.py"))),
     ("recognition regression", py(ROOT / "tools" / "check_wav.py")),
     ("portable build", low(*py(ROOT / "tools" / "make_portable.py", "--out", CHECKED))),
     ("portable check", guarded(3072, 300, *py(ROOT / "tools" / "check_portable.py", "--zip", CHECKED / f"movo-{VERSION}.zip", "--report", REPORT))),
