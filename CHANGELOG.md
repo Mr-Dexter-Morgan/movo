@@ -2,6 +2,24 @@
 
 <!-- Generated from changelog/ by ~/.claude/tools/changelog: write new items in changelog/unreleased.md. -->
 
+## 1.6.0 — 2026-12-28
+
+### New
+- ★ Movo makes summaries of recorded conversations: the main points, decisions, tasks and open questions. Click a point to see its place in the conversation. You can correct, add and delete points, and compare a new summary with the old one. To make summaries, connect OpenAI, Google, OpenRouter or Claude in «Models» with your own key (the service may charge for it), or your own server, for example LM Studio or Ollama. Only the text is sent, the audio stays on your computer. Before the first text goes to a service or to a server that may pass it on, Movo asks you.
+- Movo asks about words in a recording it is not sure of. Say once what is right, and it writes the word that way from then on. Other doubtful words are underlined: click one to correct it. Works for recordings processed with the Parakeet UK model; process older ones again. The questions can be turned off in «Replacements».
+- Movo can add emoji that fit the mood of the text to your dictation: after sentences or at the end. Download their model (289 MB) in «Models» and turn emoji on in «Text». While they are on, Movo takes about 320 MB more memory.
+- Movo can remember what you dictate. The last text stays on the clipboard in place of what you copied before, so you can paste it again with Ctrl+V. The last five are kept in «Dictations» until Movo closes. Turn it on there.
+- Emoji and remembering are quickly switched on and off with the buttons in the indicator or in the tray menu.
+- While you dictate, Movo can turn down or pause music, videos and other sound, then put everything back as it was. Choose which in «Microphone». Calls are left alone.
+- Recordings, models and saved dictations can be kept in another folder or on another disk: «System» → «Where the data is kept». Movo moves them there itself and restarts.
+- Settings are saved as you change them; there is no «Save» button any more. The recording settings open right over the list of recordings.
+
+### Fixed
+- Recordings processed with the Parakeet UK model have fewer torn and made-up words.
+- With «Remove echo from the speakers» off, what you said stays whole in the recording, even where the other person spoke at the same time.
+- If you press «Update and restart» while Movo makes a summary, processes a recording or moves its data, it updates as soon as it finishes.
+- An extra icon no longer appears on the taskbar while recording.
+
 ## 1.5.0 — 2026-12-20
 
 ### New
@@ -49,14 +67,5 @@
 
 ### Fixed
 - On some PCs Movo didn't start and Windows said that VCRUNTIME140.dll was not found. Movo no longer needs that file, and there is nothing extra to install.
-
-## 1.2.6 — 2026-12-12
-
-### New
-- The «Text» section has a new switch, «Fit the text to the field». Movo looks at the text around the cursor: it starts with a capital letter at the start of a sentence and a small one in the middle, puts a space before the text when it would otherwise stick to the word before, and adds a period and a space after the text only where they belong. If a period or question mark already follows the cursor, no second one appears. If a program doesn't show Movo the text in the field, the text goes in as a sentence: capital letter, period and a space. The separate first-letter, end and space settings are now under «More» and apply when the switch is off. A new install has the switch on; it is also on if you had chosen «Automatic» before, otherwise turn it on yourself.
-
-### Fixed
-- If a message notification comes while you record a voice message, Movo no longer offers to record a conversation. The offer shows once the other person has been talking for a few seconds.
-- When the text couldn't be pasted, the pill now says so in yellow with a clipboard icon and keeps the message up longer, with a bar at the bottom showing how long it stays. The message now fits in full. The text stays on the clipboard: paste it with Ctrl+V. Movo notes each such case in paste-failures.log next to its settings: which program was open and what read the clipboard. Your dictated text is not in it.
 
 [changelog/](changelog/)

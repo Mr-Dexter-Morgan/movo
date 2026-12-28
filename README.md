@@ -65,7 +65,7 @@ Hold a mouse button or a key, speak, release: the text is pasted at the cursor, 
 - Music and videos can get quieter or pause while you dictate, and come back afterwards. Off until you turn it on; calls are left alone.
 - A more accurate model for Ukrainian conversations, Parakeet UK, can be downloaded in the settings (640 MB). It runs on your PC too.
 - Interface in Ukrainian or English (as Windows, or your choice).
-- Small: about 80 MB of memory while idle, one program.
+- Small: about 85 MB of memory while idle, one program.
 
 ## Install
 
@@ -138,7 +138,7 @@ Tests: `cargo test --release`. Helper scripts are in `tools\` (icons, screenshot
 
 ## Speed and memory
 
-Measured on 2026-12-06 with the portable build on an AMD Ryzen 5 5600 (6 cores), 32 GB RAM, Windows 11; recognition on 4 threads (the default), a 46 s voice message in Ukrainian. Idle memory and sizes: version 1.5.0, 2026-12-20.
+Measured on 2026-12-06 with the portable build on an AMD Ryzen 5 5600 (6 cores), 32 GB RAM, Windows 11; recognition on 4 threads (the default), a 46 s voice message in Ukrainian. Idle memory and sizes: version 1.6.0, 2026-12-28.
 
 | | one language | two languages (uk, en) |
 |---|---|---|
@@ -148,10 +148,10 @@ Measured on 2026-12-06 with the portable build on an AMD Ryzen 5 5600 (6 cores),
 
 | | |
 |---|---|
-| memory while idle | 84 MB (58 MB private) |
-| movo.exe | 33 MB |
-| installed (program and models) | 130 MB |
-| Setup.exe download | 95 MB |
+| memory while idle | 87 MB (60 MB private) |
+| movo.exe | 40 MB |
+| installed (program and models) | 137 MB |
+| Setup.exe download | 99 MB |
 
 ## Notes
 
