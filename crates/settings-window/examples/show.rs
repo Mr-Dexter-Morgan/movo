@@ -1270,6 +1270,9 @@ fn main() {
                 ok(w(|ui| ui.get_fits()) == Some(true), "a failed download fits beside its buttons");
                 settings_window::update_state("1.2.0", &Update::Found("1.3.0".into()));
                 shot("update-found");
+                settings_window::update_state("1.2.0", &Update::Waiting("1.3.0".into()));
+                ok(w(|ui| ui.get_update_kind() == 9 && ui.get_fits()) == Some(true), "an update that waits for the running work says so and fits");
+                shot("update-waiting");
                 settings_window::update_state("1.2.0", &Update::Ready("1.3.0".into()));
             }
             36 => {
@@ -3353,6 +3356,7 @@ mod whatsnew_check {
         dir: PathBuf,
         suffix: &'static str,
         busy: Rc<Cell<bool>>,
+        waiting: Rc<Cell<bool>>,
         updates: Rc<RefCell<u32>>,
     }
 
@@ -3367,12 +3371,12 @@ mod whatsnew_check {
 
     impl Check {
         pub fn new(dir: PathBuf, suffix: &'static str) -> Self {
-            Check { dir, suffix, busy: Rc::default(), updates: Rc::default() }
+            Check { dir, suffix, busy: Rc::default(), waiting: Rc::default(), updates: Rc::default() }
         }
 
         fn hooks(&self) -> Hooks {
-            let (busy, updates) = (self.busy.clone(), self.updates.clone());
-            Hooks { stand: Box::new(move || Stand { busy: busy.get(), by_itself: true, ..Default::default() }), update: Box::new(move || *updates.borrow_mut() += 1) }
+            let (busy, waiting, updates) = (self.busy.clone(), self.waiting.clone(), self.updates.clone());
+            Hooks { stand: Box::new(move || Stand { busy: busy.get(), waiting: waiting.get(), by_itself: true, ..Default::default() }), update: Box::new(move || *updates.borrow_mut() += 1) }
         }
 
         fn shot(&self, name: &str) {
@@ -3402,6 +3406,13 @@ mod whatsnew_check {
                 3 => {
                     ok(w(|ui| ui.get_busy()) == Some(true), "while a record runs the update waits");
                     self.shot("whatsnew-busy");
+                    self.busy.set(false);
+                    self.waiting.set(true);
+                    let before = WhatsNew { before: true, version: "1.2.0".into(), from: "1.0.0".into(), notes: notes(3) };
+                    whatsnew::open(before, self.hooks(), false).unwrap();
+                    ok(w(|ui| ui.get_waiting() && !ui.get_busy()) == Some(true), "pressed while other work runs, the update says it will follow");
+                    self.shot("whatsnew-waiting");
+                    self.waiting.set(false);
                     let after = WhatsNew { before: false, version: "1.2.0".into(), from: String::new(), notes: notes(1) };
                     whatsnew::open(after, self.hooks(), false).unwrap();
                 }

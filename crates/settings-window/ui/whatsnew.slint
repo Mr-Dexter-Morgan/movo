@@ -62,6 +62,8 @@ export component WhatsNewWindow inherits Window {
     // after Оновити й перезапустити: the version is being downloaded; the download failed
     in property <bool> downloading;
     in property <bool> failed;
+    // pressed while other work runs: installed once that ends
+    in property <bool> waiting;
     // put off, the update installs by itself later
     in property <bool> by-itself;
     callback update();
@@ -112,13 +114,13 @@ export component WhatsNewWindow inherits Window {
                 spacing: 8px;
                 alignment: end;
                 if root.before: Btn {
-                    text: @tr("Пізніше");
+                    text: root.before && root.waiting ? @tr("Закрити") : @tr("Пізніше");
                     clicked => { root.dismiss(); }
                 }
                 Btn {
-                    text: !root.before ? @tr("Гаразд") : root.downloading ? @tr("Завантажуємо…") : root.busy ? @tr("Оновити після запису") : @tr("Оновити й перезапустити");
+                    text: !root.before ? @tr("Гаразд") : root.downloading ? @tr("Завантажуємо…") : root.waiting ? @tr("Чекаємо…") : root.busy ? @tr("Оновити після запису") : @tr("Оновити й перезапустити");
                     primary: true;
-                    enabled: !root.before || (!root.busy && !root.downloading);
+                    enabled: !root.before || (!root.busy && !root.downloading && !root.waiting);
                     clicked => {
                         if root.before {
                             root.update();
@@ -128,8 +130,9 @@ export component WhatsNewWindow inherits Window {
                     }
                 }
             }
-            if root.before && (root.busy || root.downloading || root.failed || root.by-itself): Text {
+            if root.before && (root.busy || root.downloading || root.waiting || root.failed || root.by-itself): Text {
                 text: root.downloading ? @tr("Movo перезапуститься, коли завантажить нову версію.")
+                    : root.waiting ? @tr("Movo оновиться й перезапуститься, щойно закінчить поточну роботу.")
                     : root.busy ? @tr("Триває запис розмови. Оновити можна буде, коли він завершиться.")
                     : root.failed ? @tr("Не вдалося завантажити. Перевірте з'єднання з інтернетом і спробуйте ще раз.")
                     : @tr("Якщо відкласти, Movo оновиться, коли ви ним не користуватиметеся.");

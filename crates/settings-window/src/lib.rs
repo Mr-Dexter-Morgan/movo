@@ -462,6 +462,8 @@ pub enum Update {
     Found(String),
     /// there, its download failed
     NotDownloaded(String),
+    /// downloaded and asked for: installed once the running work ends
+    Waiting(String),
 }
 
 impl Update {
@@ -477,6 +479,7 @@ impl Update {
             Update::Ready(v) => (6, v),
             Update::Found(v) => (7, v),
             Update::NotDownloaded(v) => (8, v),
+            Update::Waiting(v) => (9, v),
         }
     }
 }

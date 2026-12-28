@@ -1155,7 +1155,7 @@ export component SettingsWindow inherits Window {
     in property <string> record-key;
     // this copy's version; its updates: 0 not this copy's, 1 not looked yet, 2 looking, 3 downloading, 4 the latest,
     // 5 the look failed, 6 a new version ready (`update-version`), 7 one found and not downloaded, 8 its download
-    // failed
+    // failed, 9 asked for and installed once the running work ends
     in property <string> app-version;
     in property <int> update-kind;
     property <bool> update-offered: root.update-kind >= 6;
@@ -3007,6 +3007,7 @@ export component SettingsWindow inherits Window {
                                                 : root.update-kind == 6 ? @tr("Версія {} готова до встановлення", root.update-version)
                                                 : root.update-kind == 7 ? @tr("Є нова версія {}", root.update-version)
                                                 : root.update-kind == 8 ? @tr("Не вдалося завантажити версію {}. Перевірте з'єднання з інтернетом.", root.update-version)
+                                                : root.update-kind == 9 ? @tr("Версія {} встановиться, щойно Movo закінчить поточну роботу", root.update-version)
                                                 : "";
                                             if root.update-kind == 1 || root.update-kind == 4 || root.update-kind == 5: Btn {
                                                 text: @tr("Перевірити оновлення");
@@ -3018,6 +3019,7 @@ export component SettingsWindow inherits Window {
                                             }
                                             if root.update-offered: Btn {
                                                 text: @tr("Оновити й перезапустити");
+                                                enabled: root.update-kind != 9;
                                                 clicked => { root.update-apply(); }
                                             }
                                         }

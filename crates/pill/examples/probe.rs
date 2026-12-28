@@ -763,6 +763,25 @@ fn main() {
                 lv.set(0.02 + 0.05 * ((t * 7.0).sin().abs() as f32));
                 let n = ((i - 4) * words.len() / 26).min(words.len());
                 p.text(&words[..n.saturating_sub(2)].join(" "), &words[n.saturating_sub(2)..n].join(" "));
+                match i {
+                    9 => pill::demo_point(Some((156.0, 31.0))),
+                    10 => pr.check(pill::tip().is_none(), "no hint while the cursor only passes"),
+                    14 => {
+                        shot("tip-emoji");
+                        pr.check(pill::tip().is_some_and(|t| t.starts_with(texts::tr("Емодзі: увімкнено").split(':').next().unwrap())), "the emoji switch is named under the cursor");
+                        pill::demo_point(Some((184.0, 31.0)));
+                    }
+                    16 => {
+                        shot("tip-remember");
+                        pr.check(pill::tip().is_some_and(|t| t.starts_with(texts::tr("Запам'ятовувати диктовки: увімкнено").split(':').next().unwrap())), "the switch that remembers follows at once");
+                        pill::demo_point(Some((300.0, 80.0)));
+                    }
+                    18 => {
+                        pr.check(pill::tip().is_none(), "no hint off the switches");
+                        pill::demo_point(None);
+                    }
+                    _ => {}
+                }
                 if i == 8 {
                     cpu_mark.set(process_cpu());
                 }

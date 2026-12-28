@@ -34,6 +34,8 @@ pub struct Stand {
     /// updating must wait: a record runs
     pub busy: bool,
     pub downloading: bool,
+    /// asked for, installed once the running work ends
+    pub waiting: bool,
     /// the last download failed
     pub failed: bool,
     /// put off, the update installs by itself later
@@ -78,6 +80,7 @@ fn fill(ui: &WhatsNewWindow, w: &WhatsNew) {
 fn show(ui: &WhatsNewWindow, s: Stand) {
     ui.set_busy(s.busy);
     ui.set_downloading(s.downloading);
+    ui.set_waiting(s.waiting);
     ui.set_failed(s.failed);
     ui.set_by_itself(s.by_itself);
 }

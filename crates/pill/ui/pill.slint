@@ -107,6 +107,13 @@ export component PillWindow inherits Window {
     in property <bool> remember-on;
     out property <length> remember-x: remember-button.x;
     callback remember-clicked();
+    // what the button under the pointer does and how it stands: a plate under it, over the text
+    in property <bool> tip;
+    in property <string> tip-text;
+    in property <length> tip-x;
+    in property <color> tip-bg;
+    in property <color> tip-border;
+    in property <color> tip-color;
     in property <color> mark-color;
 
     in property <[WordItem]> words: [];
@@ -365,6 +372,27 @@ export component PillWindow inherits Window {
             text: w.text;
             color: w.color;
             font-size: root.font-px;
+        }
+    }
+
+    Rectangle {
+        x: snap(min(root.tip-x, root.width - pad - self.width));
+        y: snap(pad + header + 1px);
+        width: tip-label.preferred-width + 16px;
+        height: 24px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: root.tip-border;
+        background: root.tip-bg;
+        opacity: root.tip ? 1 : 0;
+        animate opacity { duration: 120ms; }
+        tip-label := Text {
+            x: 8px;
+            height: parent.height;
+            vertical-alignment: center;
+            font-size: 12px;
+            text: root.tip-text;
+            color: root.tip-color;
         }
     }
 

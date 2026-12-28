@@ -1316,6 +1316,7 @@ fn show_whatsnew(w: WhatsNew, phase: Option<Arc<Mutex<Phase>>>, tx: Option<Sende
                 settings_window::whatsnew::Stand {
                     busy: phase.as_ref().is_some_and(|p| p.lock().is_ok_and(|g| *g != Phase::Idle)),
                     downloading: matches!(view, Update::Downloading(_)),
+                    waiting: matches!(view, Update::Waiting(_)),
                     failed: matches!(view, Update::NotDownloaded(_)),
                     by_itself,
                 }
@@ -1367,7 +1368,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
     let mut offered: Option<Offered> = None;
     let mut hidden = false;
     let mut had_emoji = models_ui::emoji_ready();
-    // Оновити й перезапустити was pressed: installed as soon as it is downloaded and no recording runs
+    // Оновити й перезапустити was pressed: installed as soon as it is downloaded and no work runs
     let mut wanted = false;
     let mut ticking = false;
     let mut used_at = Instant::now();
@@ -1605,16 +1606,21 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 }
             }
             Event::Menu(UPDATE_NOW) => match &offered {
-                Some(o) if !hidden => match &o.ready {
-                    Some(r) if free(c) => {
-                        if install(r, true) {
+                Some(o) if !hidden => match updates::press(o.ready.is_some(), free(c), wanted) {
+                    updates::Press::Install => {
+                        if o.ready.as_ref().is_some_and(|r| install(r, true)) {
                             break;
                         }
+                        wanted = false;
+                        show_update(o.view());
                     }
-                    // never in the middle of a recording; the line stays for later
-                    Some(_) => {}
-                    None if wanted => {}
-                    None => {
+                    // `UpdateTick` presses again
+                    updates::Press::Wait => {
+                        wanted = true;
+                        show_update(Update::Waiting(o.v.version.clone()));
+                    }
+                    updates::Press::Nothing => {}
+                    updates::Press::Download => {
                         wanted = true;
                         show_update(Update::Downloading(o.v.version.clone()));
                         looking.download();
@@ -1847,7 +1853,13 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     if hidden == c.parts.s.check_updates {
                         hidden = !hidden;
                         offer_line(&offer, (!hidden).then(|| o.v.version.clone()));
-                        show_update(if hidden { Update::Idle } else { o.view() });
+                        show_update(if hidden {
+                            Update::Idle
+                        } else if wanted && o.ready.is_some() {
+                            Update::Waiting(o.v.version.clone())
+                        } else {
+                            o.view()
+                        });
                     }
                     if installs && o.ready.is_none() {
                         looking.download();

@@ -44,6 +44,17 @@ pub fn demo_hover(on: Option<bool>) {
     DEMO_HOVER.store(on.map_or(0, |o| 1 + o as u8), Ordering::Relaxed);
 }
 
+/// A point of the pill (logical) that stands in for the cursor, as the bits of two `f32`; `u64::MAX`: the real one.
+static DEMO_POINT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
+
+/// For checks: the cursor stands at this point of the pill (`None`: the real cursor decides again).
+pub fn demo_point(at: Option<(f32, f32)>) {
+    DEMO_POINT.store(at.map_or(u64::MAX, |(x, y)| (x.to_bits() as u64) << 32 | y.to_bits() as u64), Ordering::Relaxed);
+}
+
+/// The cursor rests on a button this long before its hint shows, seconds.
+const TIP_AFTER_S: f64 = 0.35;
+
 /// Selects the software renderer and the pill's window attributes (other windows keep the defaults). Call once,
 /// before any window is made.
 pub fn select_backend() -> Result<(), String> {
@@ -298,6 +309,22 @@ fn screen_under_cursor() -> (RECT, f32) {
     (mi.rcWork, dx as f32 / 96.0)
 }
 
+/// The switches of the dictation look that say what they are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Tip {
+    Emoji,
+    Remember,
+}
+
+fn tip_text(tip: Tip, on: bool) -> &'static str {
+    match (tip, on) {
+        (Tip::Emoji, true) => texts::tr("Емодзі: увімкнено"),
+        (Tip::Emoji, false) => texts::tr("Емодзі: вимкнено"),
+        (Tip::Remember, true) => texts::tr("Запам'ятовувати диктовки: увімкнено"),
+        (Tip::Remember, false) => texts::tr("Запам'ятовувати диктовки: вимкнено"),
+    }
+}
+
 struct PillUi {
     ui: PillWindow,
     scene: Scene,
@@ -312,6 +339,8 @@ struct PillUi {
     shown: bool,
     solid: bool,
     hover: bool,
+    /// the switch under the cursor and since when
+    tip: Option<(Tip, f64)>,
     /// shown for the settings window, not for a recording: sample text, a made-up level, clicks go through
     preview: bool,
     /// the configured look while a preview shows another one
@@ -489,6 +518,11 @@ pub fn snapshot() -> Option<(u32, u32, Vec<u8>)> {
     })
 }
 
+/// For checks: the hint shown now under a switch; UI thread only.
+pub fn tip() -> Option<String> {
+    PILL.with(|p| p.borrow().as_ref().filter(|p| p.ui.get_tip()).map(|p| p.ui.get_tip_text().to_string()))
+}
+
 pub struct Pill;
 
 impl Pill {
@@ -536,6 +570,7 @@ impl Pill {
                 shown: false,
                 solid: false,
                 hover: false,
+                tip: None,
                 preview: false,
                 held: None,
                 laid_conversation: false,
@@ -684,6 +719,9 @@ impl PillUi {
         th.transparency &= !self.solid;
         let pal = if th.light { scene::LIGHT } else { scene::DARK };
         self.scene.pal = pal;
+        self.ui.set_tip_bg(rgb(pal.bg));
+        self.ui.set_tip_border(rgb(scene::mix(pal.muted, pal.bg, 0.6)));
+        self.ui.set_tip_color(rgb(pal.text));
         self.scene.accent = th.accent;
         self.scene.from_top = self.look.position.starts_with("top");
         let (work, dpi) = screen_under_cursor();
@@ -831,7 +869,14 @@ impl PillUi {
         let mut c = POINT::default();
         // SAFETY: plain query.
         let _ = unsafe { GetCursorPos(&mut c) };
+        let s = self.scale;
+        let (mut lx, mut ly) = ((c.x - x) as f32 / s, (c.y - y) as f32 / s);
+        let demo = DEMO_POINT.load(Ordering::Relaxed);
+        if demo != u64::MAX {
+            (lx, ly) = (f32::from_bits((demo >> 32) as u32), f32::from_bits(demo as u32));
+        }
         let on_pill = match DEMO_HOVER.load(Ordering::Relaxed) {
+            _ if demo != u64::MAX => true,
             0 => c.x >= x && c.x < x + w && c.y >= y && c.y < y + h,
             n => n == 2,
         };
@@ -839,19 +884,46 @@ impl PillUi {
             self.scene.hover(now(), on_pill || self.drag.is_some());
         }
         // clicks go through the pill except on its buttons; the conversation look takes them all (it can be dragged)
-        let s = self.scale;
+        let switch = if self.preview || f.conversation || !f.buttons || !on_pill {
+            None
+        } else if self.look.emoji.is_some() && on_button_at(self.ui.get_emoji_x(), lx, ly) {
+            Some(Tip::Emoji)
+        } else if self.look.remember.is_some() && on_button_at(self.ui.get_remember_x(), lx, ly) {
+            Some(Tip::Remember)
+        } else {
+            None
+        };
+        self.show_tip(switch);
         let over = !self.preview
-            && (self.drag.is_some()
-                || (f.conversation && on_pill)
-                || (f.buttons && on_pill && {
-                    let (lx, ly) = ((c.x - x) as f32 / s, (c.y - y) as f32 / s);
-                    on_buttons(false, lx, ly)
-                        || (self.look.emoji.is_some() && on_button_at(self.ui.get_emoji_x(), lx, ly))
-                        || (self.look.remember.is_some() && on_button_at(self.ui.get_remember_x(), lx, ly))
-                }));
+            && (self.drag.is_some() || (f.conversation && on_pill) || switch.is_some() || (f.buttons && on_pill && on_buttons(false, lx, ly)));
         if over != self.hover {
             self.set_click_through(hwnd, !over);
         }
+    }
+
+    /// The hint of the switch under the cursor, once the cursor has rested on it; at once when it comes from the other one.
+    fn show_tip(&mut self, on: Option<Tip>) {
+        let shown = self.ui.get_tip();
+        self.tip = match (on, self.tip) {
+            (Some(t), Some((old, since))) if t == old => Some((t, since)),
+            (Some(t), _) => Some((t, if shown { f64::NEG_INFINITY } else { now() })),
+            (None, _) => None,
+        };
+        let Some((t, since)) = self.tip else {
+            // the text stays while the plate fades
+            self.ui.set_tip(false);
+            return;
+        };
+        if now() - since < TIP_AFTER_S {
+            return;
+        }
+        let (on, x) = match t {
+            Tip::Emoji => (self.look.emoji, self.ui.get_emoji_x()),
+            Tip::Remember => (self.look.remember, self.ui.get_remember_x()),
+        };
+        self.ui.set_tip_text(tip_text(t, on == Some(true)).into());
+        self.ui.set_tip_x(x);
+        self.ui.set_tip(true);
     }
 
     /// The conversation look dragged with the mouse: 0 pressed, 1 moved, 2 released. Only the place changes here;

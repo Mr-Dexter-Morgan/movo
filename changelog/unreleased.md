@@ -11,6 +11,7 @@
 - The settings for the first letter, the end of the text and the space are in plain view when «Fit the text to the field» is off. The «What's new» window shows the text of every version at once.
 
 ### Fixed
+- «Update and restart» pressed while Movo makes a summary, processes a recording or moves its data is no longer lost: Movo updates as soon as it finishes.
 - An extra icon no longer appears on the taskbar while recording.
 - With the Parakeet UK model, conversations are recognized in long stretches instead of phrase by phrase: fewer torn and made-up words.
 - With «Remove echo from the speakers» off, Movo no longer splits what you said where the other person cut in.

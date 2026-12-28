@@ -996,3 +996,15 @@ msgstr "The model’s answer cannot be used. Try again or choose another model."
 
 msgid "Налаштування сервера змінилися. Спробуйте ще раз."
 msgstr "The server settings have changed. Try again."
+
+msgid "Емодзі: увімкнено"
+msgstr "Emoji: on"
+
+msgid "Емодзі: вимкнено"
+msgstr "Emoji: off"
+
+msgid "Запам'ятовувати диктовки: увімкнено"
+msgstr "Remember dictations: on"
+
+msgid "Запам'ятовувати диктовки: вимкнено"
+msgstr "Remember dictations: off"

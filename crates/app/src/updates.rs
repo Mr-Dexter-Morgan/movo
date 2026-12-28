@@ -204,6 +204,27 @@ fn get(um: &UpdateManager, info: &UpdateInfo, report: &impl Fn(Status)) -> bool 
     }
 }
 
+/// What «Оновити й перезапустити» does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Press {
+    Install,
+    /// remembered: asked again until nothing runs that a restart would break
+    Wait,
+    Download,
+    /// already being downloaded
+    Nothing,
+}
+
+/// `ready`: downloaded; `free`: nothing runs that a restart would break; `wanted`: pressed before.
+pub fn press(ready: bool, free: bool, wanted: bool) -> Press {
+    match (ready, free, wanted) {
+        (true, true, _) => Press::Install,
+        (true, false, _) => Press::Wait,
+        (false, _, false) => Press::Download,
+        (false, _, true) => Press::Nothing,
+    }
+}
+
 /// Has the update applied once this process has ended (the caller then quits as usual), and the program started again;
 /// `asked`: at the person's word, so it opens its window (`BY_HAND`).
 pub fn apply_after_exit(r: &Ready, asked: bool) -> Result<(), String> {
@@ -238,6 +259,15 @@ mod tests {
             std::thread::sleep(5 * MS);
         }
         n.load(Ordering::SeqCst) == want
+    }
+
+    #[test]
+    fn a_press_is_never_lost() {
+        assert_eq!(press(true, true, false), Press::Install);
+        assert_eq!(press(true, false, false), Press::Wait, "kept while a summary, an old record or a copy of the data runs");
+        assert_eq!(press(true, true, true), Press::Install, "and done once that ends");
+        assert_eq!(press(false, false, false), Press::Download);
+        assert_eq!(press(false, true, true), Press::Nothing, "one download at a time");
     }
 
     #[test]

@@ -1234,3 +1234,12 @@ msgstr "Server settings"
 
 msgid "Щоб робити підсумки, під’єднайте сервіс або свій сервер."
 msgstr "To make summaries, connect a service or your own server."
+
+msgid "Чекаємо…"
+msgstr "Waiting…"
+
+msgid "Movo оновиться й перезапуститься, щойно закінчить поточну роботу."
+msgstr "Movo will update and restart as soon as it finishes what it is doing."
+
+msgid "Версія {} встановиться, щойно Movo закінчить поточну роботу"
+msgstr "Version {} will be installed as soon as Movo finishes what it is doing"
