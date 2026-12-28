@@ -9,18 +9,11 @@
 **English** | [Українська](README.uk.md)
 
 [![release](https://img.shields.io/github/v/release/web-revizor/movo?label=release)](../../releases/latest)
-[![build](https://img.shields.io/github/actions/workflow/status/web-revizor/movo/release.yml?label=build)](../../actions/workflows/release.yml)
 [![installer downloads](https://img.shields.io/github/downloads/web-revizor/movo/movo-win-Setup.exe?label=installer)](../../releases)
-[![portable downloads](https://img.shields.io/github/downloads/web-revizor/movo/movo-win-Portable.zip?label=portable)](../../releases)
 [![license](https://img.shields.io/github/license/web-revizor/movo)](LICENSE)
 [![Listed on Rustyard](https://rustyard.store/badge.svg)](https://rustyard.store/apps/movo/)
-[![Made in Ukraine](https://img.shields.io/badge/made_in-Ukraine-ffd700.svg?labelColor=0057b7)](https://stand-with-ukraine.pp.ua)
+[![Made in Ukraine](https://img.shields.io/badge/made_in-Ukraine-ffd700.svg?labelColor=0057b7)](https://github.com/web-revizor)
 [![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](#install)
-[![Rust](https://img.shields.io/badge/Rust-2024%20edition-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
-[![Slint](https://img.shields.io/badge/Slint-1.19-2379F4)](https://slint.dev/)
-[![Velopack](https://img.shields.io/badge/Velopack-1.2-6E40C9)](https://velopack.io/)
-[![windows-rs](https://img.shields.io/badge/windows--rs-0.62-0078D4)](https://github.com/microsoft/windows-rs)
-[![built on tinyasr](https://img.shields.io/badge/built%20on-tinyasr-bd0078)](https://github.com/dkaraush/tinyasr)
 
 [![Download the installer](https://img.shields.io/badge/Download-Setup.exe-bd0078?style=for-the-badge&logo=windows&logoColor=white)](../../releases/latest/download/movo-win-Setup.exe)
 [![Download the portable zip](https://img.shields.io/badge/Download-Portable%20zip-6e6e78?style=for-the-badge&logo=windows&logoColor=white)](../../releases/latest/download/movo-win-Portable.zip)
@@ -33,7 +26,9 @@ Hold a mouse button or a key, speak, release: the text is pasted at the cursor, 
 
 <div align="center">
 
-[![Watch Movo in 37 seconds](docs/promo-en.png)](../../releases/download/v1.0.0/movo-promo-en.mp4)
+https://github.com/user-attachments/assets/cf2105c9-ce16-48da-a3b8-91fabe52dd84
+
+
 
 </div>
 
