@@ -23,7 +23,8 @@ def text(ver: str) -> str:
     download = (ROOT / ".github" / "release-notes.md").read_text(encoding="utf-8").strip()
     download = download.replace("**Download**", "### Download", 1)
     uk = f"[Що нового українською]({REPO}/blob/main/changelog/uk/{ver}.md)"
-    return f"{changes}\n\n{uk}\n\n{download}\n"
+    ru = f"[Что нового на русском]({REPO}/blob/main/changelog/ru/{ver}.md)" if (ROOT / "changelog" / "ru" / f"{ver}.md").is_file() else ""
+    return "\n\n".join(part for part in (changes, uk, ru, download) if part) + "\n"
 
 
 def main():

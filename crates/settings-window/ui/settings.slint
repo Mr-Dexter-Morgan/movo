@@ -1216,7 +1216,7 @@ export component SettingsWindow inherits Window {
     // of the pill's glass background, %
     in-out property <int> transparency;
     in-out property <bool> autostart;
-    // the program's language: 0 as Windows, 1 Ukrainian, 2 English
+    // the program's language: 0 as Windows, 1 Ukrainian, 2 English, 3 Russian
     in-out property <int> ui-lang;
     in property <[string]> threads-list;
     in-out property <int> threads;
@@ -2693,7 +2693,7 @@ export component SettingsWindow inherits Window {
                                             Choice {
                                                 width: 230px;
                                                 // the languages by their own names
-                                                model: [@tr("Як у Windows"), "Українська", "English"];
+                                                model: [@tr("Як у Windows"), "Українська", "English", "Русский"];
                                                 current-index <=> root.ui-lang;
                                                 selected => { root.edited(); }
                                             }

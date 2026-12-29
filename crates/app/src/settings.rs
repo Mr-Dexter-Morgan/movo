@@ -11,8 +11,8 @@ use crate::text_edges::{TEXT_ENDS, TEXT_STARTS};
 pub const FILE: &str = "movo.json";
 pub const POSITIONS: [&str; 6] = ["bottom-center", "bottom-left", "bottom-right", "top-center", "top-left", "top-right"];
 pub const THEMES: [&str; 3] = ["auto", "light", "dark"];
-/// The program's language: as Windows, Ukrainian, English.
-pub const UI_LANGUAGES: [&str; 3] = ["auto", "uk", "en"];
+/// The program's language: as Windows, Ukrainian, English, Russian.
+pub const UI_LANGUAGES: [&str; 4] = ["auto", "uk", "en", "ru"];
 /// File formats of a saved conversation record.
 pub const RECORD_FORMATS: [&str; 2] = ["md", "txt"];
 /// The pill's size range, %.
@@ -496,6 +496,7 @@ impl Settings {
         let own = match texts::from_setting(&self.ui_language) {
             texts::Lang::Uk => "uk",
             texts::Lang::En => "en",
+            texts::Lang::Ru => "ru",
         };
         let mut v: Vec<String> = self.langs().iter().map(|l| l.to_string()).collect();
         if let Some(i) = v.iter().position(|l| l == own) {
@@ -885,6 +886,7 @@ mod tests {
         assert_eq!(Settings::parse(r#"{"overlay_transparency": 80}"#).0.overlay_transparency, 80);
         assert_eq!(Settings::parse(r#"{"overlay_transparency": 101}"#).0.overlay_transparency, 50);
         assert_eq!(Settings::parse(r#"{"ui_language": "en"}"#).0.ui_language, "en");
+        assert_eq!(Settings::parse(r#"{"ui_language": "ru"}"#).0.ui_language, "ru");
         assert_eq!(Settings::parse(r#"{"ui_language": "fr"}"#).0.ui_language, "auto");
         assert_eq!(bad.len(), 2, "{bad:?}");
         let out = Settings::default().to_json();
@@ -899,6 +901,8 @@ mod tests {
         assert_eq!(s.langs_for_job(), ["en", "uk"]);
         let (s, _) = Settings::parse(r#"{"lang": "ru,uk,en", "ui_language": "uk"}"#);
         assert_eq!(s.langs_for_job(), ["uk", "ru", "en"]);
+        let (s, _) = Settings::parse(r#"{"lang": "en,uk,ru", "ui_language": "ru"}"#);
+        assert_eq!(s.langs_for_job(), ["ru", "en", "uk"]);
     }
 
     #[test]

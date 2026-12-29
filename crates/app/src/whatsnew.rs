@@ -71,7 +71,7 @@ mod tests {
     #[test]
     fn after_lists_every_version_in_both_languages() {
         let released = ["1.5.0", "1.4.0", "1.3.0", "1.2.7", "1.2.6", "1.2.5", "1.2.4", "1.2.3", "1.2.2", "1.2.1", "1.2.0", "1.1.1", "1.1.0", "1.0.0"];
-        for lang in [Lang::En, Lang::Uk] {
+        for lang in [Lang::En, Lang::Uk, Lang::Ru] {
             let w = after("0.9.0", "99.0.0", lang).expect("all versions");
             let dated: Vec<_> = w.notes.iter().filter(|n| !n.date.is_empty()).map(|n| n.name.as_str()).collect();
             assert!(dated.ends_with(&released), "{dated:?}");

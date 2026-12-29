@@ -8,7 +8,7 @@ import sys
 
 from make_portable import ROOT
 
-FOLDERS = {"en": ROOT / "changelog", "uk": ROOT / "changelog" / "uk"}
+FOLDERS = {"en": ROOT / "changelog", "uk": ROOT / "changelog" / "uk", "ru": ROOT / "changelog" / "ru"}
 GENERATED = {"en": ROOT / "CHANGELOG.md", "uk": ROOT / "CHANGELOG.uk.md"}
 
 
@@ -42,10 +42,16 @@ def notes(ver: str) -> str:
     for lang, folder in FOLDERS.items():
         versions = sorted((f.stem for f in folder.glob("*.md") if re.fullmatch(r"\d+\.\d+\.\d+", f.stem)),
                           key=lambda v: tuple(map(int, v.split("."))), reverse=True)
-        texts = [read(lang, v) for v in versions]
+        if lang == "ru":
+            versions = sorted(set(versions) | {f.stem for f in FOLDERS["en"].glob("*.md")
+                                              if re.fullmatch(r"\d+\.\d+\.\d+", f.stem)},
+                              key=lambda v: tuple(map(int, v.split("."))), reverse=True)
+        texts = [read(lang if (folder / f"{v}.md").is_file() else "en", v) for v in versions]
         ahead = items(read(lang, "unreleased"))
+        if lang == "ru" and not ahead:
+            ahead = items(read("en", "unreleased"))
         if ahead and ver not in versions:
             texts.insert(0, f"## {ver}\n\n{ahead}")
-        title = GENERATED[lang].read_text(encoding="utf-8").split("\n", 1)[0]
+        title = "# Что нового в Movo" if lang == "ru" else GENERATED[lang].read_text(encoding="utf-8").split("\n", 1)[0]
         parts.append(f"<!-- lang: {lang} -->\n" + "\n\n".join([title, *texts]) + "\n")
     return "\n".join(parts)

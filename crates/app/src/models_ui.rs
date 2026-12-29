@@ -77,7 +77,7 @@ pub fn size_label(bytes: u64) -> String {
 fn decimal(x: f64) -> String {
     let s = format!("{:.1}", x);
     let s = s.strip_suffix(".0").map(str::to_string).unwrap_or(s);
-    if texts::current() == texts::Lang::Uk { s.replace('.', ",") } else { s }
+    if matches!(texts::current(), texts::Lang::Uk | texts::Lang::Ru) { s.replace('.', ",") } else { s }
 }
 
 fn about(m: &Model) -> String {

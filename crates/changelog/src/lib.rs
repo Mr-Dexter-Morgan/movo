@@ -15,7 +15,7 @@ pub struct Release {
     pub fixed: Vec<String>,
 }
 
-const FIXED: [&str; 2] = ["Fixed", "Виправлено"];
+const FIXED: [&str; 3] = ["Fixed", "Виправлено", "Исправлено"];
 const BREAKING: char = '⚠';
 const NOTABLE: char = '★';
 
@@ -72,6 +72,7 @@ pub fn pick_lang(notes: &str, lang: Lang) -> String {
     let want = match lang {
         Lang::En => "en",
         Lang::Uk => "uk",
+        Lang::Ru => "ru",
     };
     let mut has_markers = false;
     let mut part: Option<String> = None;
@@ -88,7 +89,10 @@ pub fn pick_lang(notes: &str, lang: Lang) -> String {
             p.push('\n');
         }
     }
-    if has_markers { part.unwrap_or_default() } else { notes.to_string() }
+    if has_markers {
+        if lang == Lang::Ru && part.is_none() { return pick_lang(notes, Lang::En); }
+        part.unwrap_or_default()
+    } else { notes.to_string() }
 }
 
 /// The numbers of a version: `1.10.0-beta` → [1, 10, 0] (a suffix ignored, missing parts 0).
@@ -118,6 +122,7 @@ pub fn released(lang: Lang) -> &'static str {
     match lang {
         Lang::En => include_str!(concat!(env!("OUT_DIR"), "/en.md")),
         Lang::Uk => include_str!(concat!(env!("OUT_DIR"), "/uk.md")),
+        Lang::Ru => include_str!(concat!(env!("OUT_DIR"), "/ru.md")),
     }
 }
 
@@ -125,6 +130,7 @@ fn unreleased(lang: Lang) -> &'static str {
     match lang {
         Lang::En => include_str!(concat!(env!("OUT_DIR"), "/en-unreleased.md")),
         Lang::Uk => include_str!(concat!(env!("OUT_DIR"), "/uk-unreleased.md")),
+        Lang::Ru => include_str!(concat!(env!("OUT_DIR"), "/ru-unreleased.md")),
     }
 }
 
@@ -161,6 +167,7 @@ fn next_version(last: &str, unreleased: &str) -> String {
 /// «7 грудня 2026» / «December 7, 2026»; a date not in the ISO form as written.
 pub fn date_label(iso: &str, lang: Lang) -> String {
     const UK_MONTHS: [&str; 12] = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"];
+    const RU_MONTHS: [&str; 12] = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
     const EN_MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     let mut p = iso.split('-').map(|s| s.parse::<u32>().ok());
     let (Some(Some(y)), Some(Some(m @ 1..=12)), Some(Some(d @ 1..=31)), None) = (p.next(), p.next(), p.next(), p.next()) else {
@@ -169,6 +176,7 @@ pub fn date_label(iso: &str, lang: Lang) -> String {
     let m = m as usize - 1;
     match lang {
         Lang::Uk => format!("{d} {} {y}", UK_MONTHS[m]),
+        Lang::Ru => format!("{d} {} {y}", RU_MONTHS[m]),
         Lang::En => format!("{} {d}, {y}", EN_MONTHS[m]),
     }
 }
@@ -177,7 +185,7 @@ pub fn date_label(iso: &str, lang: Lang) -> String {
 mod tests {
     use super::*;
 
-    const NEW: [&str; 2] = ["New", "Нове"];
+    const NEW: [&str; 3] = ["New", "Нове", "Новое"];
 
     const SAMPLE: &str = "# What's new\n\nIntro text.\n\n## 1.2.0 — 2026-12-07\r\n\r\n### New\r\n- One\r\n  more line\r\n- Two\r\n\r\n### Fixed\r\n- Three\r\n\r\n## v1.1.0 - 2026-12-01\n- Plain item\n\n## 1.0.0\n";
 
@@ -224,6 +232,7 @@ mod tests {
     #[test]
     fn dates_in_each_language() {
         assert_eq!(date_label("2026-12-07", Lang::Uk), "7 грудня 2026");
+        assert_eq!(date_label("2026-12-07", Lang::Ru), "7 декабря 2026");
         assert_eq!(date_label("2026-01-31", Lang::En), "January 31, 2026");
         assert_eq!(date_label("soon", Lang::En), "soon");
         assert_eq!(date_label("", Lang::Uk), "");
@@ -255,6 +264,11 @@ mod tests {
         let (en, uk) = (parse(released(Lang::En)), parse(released(Lang::Uk)));
         let heads = |rs: &[Release]| rs.iter().map(|r| (r.version.clone(), r.date.clone())).collect::<Vec<_>>();
         assert_eq!(heads(&en), heads(&uk), "both languages have the same versions and dates");
+        let ru = parse(released(Lang::Ru));
+        assert_eq!(heads(&en), heads(&ru), "Russian has every version and date");
+        for (a, b) in en.iter().zip(&ru) {
+            assert_eq!((a.new.len(), a.fixed.len()), (b.new.len(), b.fixed.len()), "{}: Russian item count", a.version);
+        }
         for (a, b) in en.iter().zip(&uk) {
             assert_eq!((a.new.len(), a.fixed.len()), (b.new.len(), b.fixed.len()), "{}: as many items in each language", a.version);
             assert!(!a.new.is_empty() || !a.fixed.is_empty(), "{}: has items", a.version);
@@ -262,7 +276,8 @@ mod tests {
         }
         let next = |lang| parse(unreleased(lang)).pop().map(|r| (r.new.len(), r.fixed.len()));
         assert_eq!(next(Lang::En), next(Lang::Uk), "unreleased: as many items in each language");
-        for md in [released(Lang::En), released(Lang::Uk), unreleased(Lang::En), unreleased(Lang::Uk)] {
+        assert_eq!(next(Lang::En), next(Lang::Ru));
+        for md in [released(Lang::En), released(Lang::Uk), unreleased(Lang::En), unreleased(Lang::Uk), released(Lang::Ru), unreleased(Lang::Ru)] {
             for h in md.lines().filter_map(|l| l.strip_prefix("### ")) {
                 assert!(NEW.contains(&h.trim()) || FIXED.contains(&h.trim()), "unknown group «{h}»");
             }
@@ -277,7 +292,7 @@ mod tests {
     #[test]
     fn every_file_is_compiled_in() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../changelog");
-        for (lang, dir) in [(Lang::En, root.clone()), (Lang::Uk, root.join("uk"))] {
+        for (lang, dir) in [(Lang::En, root.clone()), (Lang::Uk, root.join("uk")), (Lang::Ru, root.join("ru"))] {
             let all = embedded(lang, "0.0.0");
             let mut files = 0;
             for path in std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).filter(|p| p.is_file()) {

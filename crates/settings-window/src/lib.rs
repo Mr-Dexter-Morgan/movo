@@ -90,7 +90,7 @@ pub struct Form {
     /// the work area of the screen the pill shows on, logical pixels (0: a usual 1920 × 1040)
     pub screen_w: f32,
     pub screen_h: f32,
-    /// the program's language: 0 as Windows, 1 Ukrainian, 2 English
+    /// the program's language: 0 as Windows, 1 Ukrainian, 2 English, 3 Russian
     pub ui_lang: usize,
     pub records_offer: bool,
     pub records_speakers: bool,

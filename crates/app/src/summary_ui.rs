@@ -115,7 +115,7 @@ pub(crate) fn fault(f: Fault, name: &str, local: bool) -> String {
 pub(crate) fn problem(e: &Failure) -> String {
     let gb = |mb: u64| {
         let s = format!("{:.1}", mb as f64 / 1024.0);
-        if texts::current() == texts::Lang::Uk { s.replace('.', ",") } else { s }
+        if matches!(texts::current(), texts::Lang::Uk | texts::Lang::Ru) { s.replace('.', ",") } else { s }
     };
     match &e.why {
         Error::NoRoom { needed_mb, free_mb: Some(free) } => {

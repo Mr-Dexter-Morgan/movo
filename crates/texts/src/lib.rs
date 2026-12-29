@@ -11,12 +11,14 @@ pub mod swap;
 
 mod table {
     include!(concat!(env!("OUT_DIR"), "/en.rs"));
+    include!(concat!(env!("OUT_DIR"), "/ru.rs"));
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lang {
     Uk,
     En,
+    Ru,
 }
 
 static LANG: AtomicU8 = AtomicU8::new(0);
@@ -27,19 +29,24 @@ pub fn set(lang: Lang) {
 }
 
 pub fn current() -> Lang {
-    if LANG.load(Ordering::Relaxed) == Lang::En as u8 { Lang::En } else { Lang::Uk }
+    match LANG.load(Ordering::Relaxed) {
+        x if x == Lang::En as u8 => Lang::En,
+        x if x == Lang::Ru as u8 => Lang::Ru,
+        _ => Lang::Uk,
+    }
 }
 
-/// The language a setting asks for: "uk", "en", anything else as Windows.
+/// The language a setting asks for: "uk", "en", "ru", anything else as Windows.
 pub fn from_setting(value: &str) -> Lang {
     match value {
         "uk" => Lang::Uk,
         "en" => Lang::En,
+        "ru" => Lang::Ru,
         _ => windows(),
     }
 }
 
-/// Ukrainian when Windows shows its own texts in Ukrainian, English otherwise.
+/// Ukrainian or Russian when selected in Windows, English otherwise.
 pub fn windows() -> Lang {
     // SAFETY: plain query.
     let id = unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() };
@@ -47,8 +54,12 @@ pub fn windows() -> Lang {
 }
 
 fn from_langid(id: u16) -> Lang {
-    // the primary language is the low 10 bits; 0x22 is Ukrainian
-    if id & 0x3ff == 0x22 { Lang::Uk } else { Lang::En }
+    // the primary language is the low 10 bits; 0x22 is Ukrainian, 0x19 is Russian
+    match id & 0x3ff {
+        0x22 => Lang::Uk,
+        0x19 => Lang::Ru,
+        _ => Lang::En,
+    }
 }
 
 /// `s` as a search compares it: lower case, and ’ ʼ ‘ as '.
@@ -64,6 +75,7 @@ pub fn slint_code(lang: Lang) -> &'static str {
     match lang {
         Lang::Uk => "",
         Lang::En => "en",
+        Lang::Ru => "ru",
     }
 }
 
@@ -72,6 +84,7 @@ pub fn tr(uk: &'static str) -> &'static str {
     match current() {
         Lang::Uk => uk,
         Lang::En => english(uk).unwrap_or(uk),
+        Lang::Ru => russian(uk).unwrap_or(uk),
     }
 }
 
@@ -94,6 +107,10 @@ pub fn trf(uk: &'static str, args: &[&dyn Display]) -> String {
 
 fn english(uk: &str) -> Option<&'static str> {
     table::EN.binary_search_by(|(id, _)| (*id).cmp(uk)).ok().map(|i| table::EN[i].1)
+}
+
+fn russian(uk: &str) -> Option<&'static str> {
+    table::RU.binary_search_by(|(id, _)| (*id).cmp(uk)).ok().map(|i| table::RU[i].1)
 }
 
 #[cfg(test)]
@@ -183,6 +200,21 @@ mod tests {
     }
 
     #[test]
+    fn russian_catalogues_match_english_and_keep_placeholders() {
+        for domain in ["texts", "settings-window"] {
+            let en: std::collections::BTreeMap<_, _> = po_file(domain).into_iter().collect();
+            let path = root().join(format!("translations/ru/LC_MESSAGES/{domain}.po"));
+            let ru: std::collections::BTreeMap<_, _> = po::parse(&std::fs::read_to_string(path).unwrap()).unwrap().into_iter().filter(|(id, _)| !id.is_empty()).collect();
+            assert_eq!(en.keys().collect::<Vec<_>>(), ru.keys().collect::<Vec<_>>());
+            for (id, translated) in ru {
+                assert!(!translated.trim().is_empty(), "{domain}: {id}");
+                assert_eq!(id.matches("{}").count(), translated.matches("{}").count(), "{domain}: {id}");
+                if domain == "texts" { assert_eq!(russian(&id), Some(translated.as_str())); }
+            }
+        }
+    }
+
+    #[test]
     fn the_compiled_table_is_the_file_s() {
         for (id, s) in po_file("texts") {
             assert_eq!(english(&id), Some(s.as_str()), "{id}");
@@ -205,6 +237,9 @@ mod tests {
         assert_eq!(from_langid(0x0415), Lang::En, "Polish: English");
         assert_eq!(from_setting("uk"), Lang::Uk);
         assert_eq!(from_setting("en"), Lang::En);
+        assert_eq!(from_setting("ru"), Lang::Ru);
+        assert_eq!(from_langid(0x0419), Lang::Ru);
+        assert_eq!(slint_code(Lang::Ru), "ru");
     }
 
     #[test]
@@ -215,6 +250,9 @@ mod tests {
         assert_eq!(tr("Вийти"), "Quit");
         assert_eq!(trf("Мікрофон не відкрився: {}", &[&"busy"]), "Microphone did not open: busy");
         assert_eq!(tr("не з таблиці"), "не з таблиці", "a text with no English stays as it is");
+        set(Lang::Ru);
+        assert_eq!(tr("Вийти"), "Выход");
+        assert_eq!(trf("Мікрофон не відкрився: {}", &[&"busy"]), "Не удалось открыть микрофон: busy");
         set(Lang::Uk);
         assert_eq!(trf("Мікрофон не відкрився: {}", &[&"busy"]), "Мікрофон не відкрився: busy");
     }

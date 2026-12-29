@@ -79,7 +79,7 @@ const SHORTEST_MS: [usize; 4] = [100, 300, 500, 1000];
 /// `ms` as seconds in the window's language: «0,3 с», «0.3 s».
 fn secs(ms: usize) -> String {
     let n = if ms.is_multiple_of(100) { format!("{:.1}", ms as f64 / 1000.0) } else { format!("{:.2}", ms as f64 / 1000.0) };
-    let n = if texts::current() == texts::Lang::Uk { n.replace('.', ",") } else { n };
+    let n = if matches!(texts::current(), texts::Lang::Uk | texts::Lang::Ru) { n.replace('.', ",") } else { n };
     trf("{} с", &[&n])
 }
 
