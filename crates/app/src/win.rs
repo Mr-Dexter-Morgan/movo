@@ -6,7 +6,7 @@ use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_ICONWARNING, MESSAGEBOX_STYLE, MessageBoxW};
 use windows::core::PCWSTR;
 
-pub const TITLE: &str = "Movo";
+pub const TITLE: &str = "Голос";
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()

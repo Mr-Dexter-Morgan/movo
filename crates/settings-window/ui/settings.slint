@@ -839,7 +839,7 @@ component Stage inherits Rectangle {
 }
 
 export component SettingsWindow inherits Window {
-    title: "Movo";
+    title: "Голос";
     icon: @image-url("icon.png");
     // everything in view at the smallest size, in either language; larger, or full screen, at the user's wish
     min-width: 960px;
@@ -2998,7 +2998,7 @@ export component SettingsWindow inherits Window {
                                     wide: root.wide;
                                     Card {
                                         Row {
-                                            title: "Movo " + root.app-version;
+                                            title: "Голос " + root.app-version;
                                             note: root.update-kind == 0 ? @tr("Ця копія не оновлюється сама: нові версії є на сторінці Movo")
                                                 : root.update-kind == 2 ? @tr("Шукаємо нову версію…")
                                                 : root.update-kind == 3 ? @tr("Завантажуємо версію {}…", root.update-version)
